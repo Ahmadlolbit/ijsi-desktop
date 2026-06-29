@@ -1,0 +1,319 @@
+//! The refresh job queue and per-repo pipeline (PARITY 11).
+//!
+//! Unlike the serial bash tool, repos run in parallel with bounded concurrency
+//! (`max(1, cpus - 2)`). Each repo goes through fetch -> fast-forward -> fingerprint gate ->
+//! dependency install -> index -> write state + mark needs_upload. A failed phase marks that repo
+//! and stops only its pipeline; the others continue. Progress is reported through a `ProgressEvent`
+//! callback so the CLI can print and the GUI can stream live updates.
+//!
+//! intellij.yaml extraction/PR (M4) and the actual MinIO upload (M3) are deliberately not here yet;
+//! this milestone stops after a successful index marks the repo up to date and pending upload.
+
+use std::collections::VecDeque;
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+use serde::Serialize;
+
+use crate::config::Config;
+use crate::ecosystem::Ecosystem;
+use crate::error::Result;
+use crate::ide::{self, Ide};
+use crate::model::RepoStatus;
+use crate::{deps, fingerprint, git, indexer, proc, scan};
+
+/// Options for a refresh run (mirrors `refresh [--force] [--only a,b] [--no-upload]`).
+#[derive(Debug, Clone, Default)]
+pub struct RefreshOptions {
+    pub force: bool,
+    pub only: Option<Vec<String>>,
+    pub no_upload: bool,
+}
+
+/// A live progress update for one repo. `status` is the current state; `line` carries a streamed
+/// log line; `done` marks the terminal event, then `message`/`log_path` are set.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgressEvent {
+    pub repo_id: String,
+    pub status: RepoStatus,
+    pub line: Option<String>,
+    pub message: Option<String>,
+    pub done: bool,
+    pub log_path: Option<String>,
+}
+
+/// Aggregate result of a refresh.
+#[derive(Debug, Default, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshSummary {
+    pub total: usize,
+    pub indexed: usize,
+    pub up_to_date: usize,
+    pub skipped: usize,
+    pub failed: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Outcome {
+    Indexed,
+    UpToDate,
+    Skipped,
+    Failed,
+}
+
+impl RefreshSummary {
+    fn record(&mut self, outcome: Outcome) {
+        self.total += 1;
+        match outcome {
+            Outcome::Indexed => self.indexed += 1,
+            Outcome::UpToDate => self.up_to_date += 1,
+            Outcome::Skipped => self.skipped += 1,
+            Outcome::Failed => self.failed += 1,
+        }
+    }
+}
+
+/// True if the repo basename matches any name in `only` (exact or substring), porting `match_only`.
+/// Matching is on the basename only, never the full path.
+fn match_only(path: &Path, only: &[String]) -> bool {
+    let base = path
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    only
+        .iter()
+        .any(|n| !n.is_empty() && (base == *n || base.contains(n.as_str())))
+}
+
+/// Run a refresh over all eligible repos with bounded concurrency.
+pub fn run_refresh(
+    config: &Config,
+    opts: &RefreshOptions,
+    on_event: impl Fn(ProgressEvent) + Sync,
+) -> Result<RefreshSummary> {
+    fs::create_dir_all(config.state_dir()).ok();
+    fs::create_dir_all(config.log_dir()).ok();
+    fs::create_dir_all(config.data_dir()).ok();
+
+    let ides = ide::discover(config);
+    let mut paths = scan::discover_repo_paths(Path::new(&config.repos_dir))?;
+    if let Some(only) = &opts.only {
+        paths.retain(|p| match_only(p, only));
+    }
+
+    let queue = Arc::new(Mutex::new(paths.into_iter().collect::<VecDeque<_>>()));
+    let summary = Arc::new(Mutex::new(RefreshSummary::default()));
+
+    let cpus = thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+    let workers = cpus.saturating_sub(2).max(1);
+
+    let ides_ref = &ides;
+    let on_event_ref = &on_event;
+
+    thread::scope(|s| {
+        for _ in 0..workers {
+            let queue = Arc::clone(&queue);
+            let summary = Arc::clone(&summary);
+            s.spawn(move || loop {
+                let path = {
+                    let mut q = queue.lock().unwrap();
+                    q.pop_front()
+                };
+                let Some(path) = path else { break };
+                let outcome = run_one(config, &path, ides_ref, opts, on_event_ref);
+                summary.lock().unwrap().record(outcome);
+            });
+        }
+    });
+
+    let summary = Arc::try_unwrap(summary)
+        .map(|m| m.into_inner().unwrap())
+        .unwrap_or_default();
+    Ok(summary)
+}
+
+fn run_one(
+    config: &Config,
+    path: &Path,
+    ides: &[Ide],
+    opts: &RefreshOptions,
+    on_event: &(dyn Fn(ProgressEvent) + Sync),
+) -> Outcome {
+    let repo_id = scan::repo_id(path);
+    let ecosystem = Ecosystem::detect(path);
+
+    let emit = |status: RepoStatus, message: Option<String>| {
+        on_event(ProgressEvent {
+            repo_id: repo_id.clone(),
+            status,
+            line: None,
+            message,
+            done: false,
+            log_path: None,
+        });
+    };
+    let terminal = |status: RepoStatus, message: &str, log_path: Option<String>| {
+        on_event(ProgressEvent {
+            repo_id: repo_id.clone(),
+            status,
+            line: None,
+            message: Some(message.to_string()),
+            done: true,
+            log_path,
+        });
+    };
+
+    // 1) fetch
+    emit(RepoStatus::Updating, None);
+    if git::fetch(path).is_err() {
+        terminal(RepoStatus::Skipped, "git fetch failed (no network or remote?)", None);
+        return Outcome::Skipped;
+    }
+
+    // 2) fast-forward
+    let branch = git::default_branch(config, path);
+    if let Err(e) = git::fast_forward(path, &branch) {
+        terminal(RepoStatus::Skipped, &e.to_string(), None);
+        return Outcome::Skipped;
+    }
+
+    // 3) resolve the IDE (must exist with a product-info.json to index)
+    let ide = ide::select(ides, ecosystem);
+    let ide_home = match ide {
+        Some(i) if Path::new(&i.home).join("product-info.json").is_file() => {
+            std::path::PathBuf::from(&i.home)
+        }
+        _ => {
+            terminal(RepoStatus::Skipped, "no JetBrains IDE found for this project", None);
+            return Outcome::Skipped;
+        }
+    };
+
+    // 4) fingerprint gate
+    let fp = match fingerprint::compute(config, path, &branch, Some(&ide_home), ecosystem) {
+        Ok(f) => f,
+        Err(_) => {
+            terminal(RepoStatus::Skipped, "could not compute fingerprint (git error?)", None);
+            return Outcome::Skipped;
+        }
+    };
+    if !opts.force && fingerprint::read_stored(config, &repo_id).as_deref() == Some(fp.as_str()) {
+        terminal(RepoStatus::UpToDate, "up to date", None);
+        return Outcome::UpToDate;
+    }
+
+    // 5) open the per-repo log
+    let log_path = indexer::new_log_path(config, &repo_id);
+    let mut logf = match File::create(&log_path) {
+        Ok(f) => f,
+        Err(e) => {
+            terminal(RepoStatus::Failed, &format!("could not open log: {e}"), None);
+            return Outcome::Failed;
+        }
+    };
+    let log_path_str = log_path.to_string_lossy().into_owned();
+
+    // 6) dependency install
+    if let Some(cmd) = deps::install_command(config, path, ecosystem) {
+        emit(RepoStatus::InstallingDeps, None);
+        let _ = writeln!(logf, "===== dependency install: {} {} =====", cmd.program, cmd.args.join(" "));
+        let arg_refs: Vec<&str> = cmd.args.iter().map(String::as_str).collect();
+        let ok = {
+            let sink = |line: &str| {
+                let _ = writeln!(logf, "{line}");
+                on_event(ProgressEvent {
+                    repo_id: repo_id.clone(),
+                    status: RepoStatus::InstallingDeps,
+                    line: Some(line.to_string()),
+                    message: None,
+                    done: false,
+                    log_path: None,
+                });
+            };
+            match proc::run_streamed(&cmd.program, &arg_refs, Some(path), true, sink) {
+                Ok(r) => r.success,
+                Err(_) => false,
+            }
+        };
+        if !ok {
+            terminal(RepoStatus::Failed, "dependency install failed (see log)", Some(log_path_str));
+            return Outcome::Failed;
+        }
+    }
+
+    // 7) index
+    emit(RepoStatus::Indexing, None);
+    let _ = writeln!(logf, "\n===== shared-index generation =====");
+    let indexed = {
+        let sink = |line: &str| {
+            let _ = writeln!(logf, "{line}");
+            on_event(ProgressEvent {
+                repo_id: repo_id.clone(),
+                status: RepoStatus::Indexing,
+                line: Some(line.to_string()),
+                message: None,
+                done: false,
+                log_path: None,
+            });
+        };
+        match indexer::run_index(config, path, &ide_home, sink) {
+            Ok(r) => r.success,
+            Err(_) => false,
+        }
+    };
+    if !indexed {
+        terminal(RepoStatus::Failed, "indexing failed (see log)", Some(log_path_str));
+        return Outcome::Failed;
+    }
+
+    // 8) record state + mark needs_upload (cleared only after a successful upload in M3)
+    let _ = fs::write(fingerprint::state_file(config, &repo_id), &fp);
+    let _ = File::create(config.needs_upload_marker());
+
+    terminal(RepoStatus::UpToDate, "indexed (pending upload)", Some(log_path_str));
+    Outcome::Indexed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn match_only_uses_basename_exact_or_substring() {
+        let p = PathBuf::from("/repos/api-billing");
+        assert!(match_only(&p, &["api-billing".to_string()]));
+        assert!(match_only(&p, &["billing".to_string()]));
+        assert!(!match_only(&p, &["orders".to_string()]));
+        assert!(!match_only(&p, &["".to_string()]));
+    }
+
+    #[test]
+    fn summary_records_outcomes() {
+        let mut s = RefreshSummary::default();
+        s.record(Outcome::Indexed);
+        s.record(Outcome::UpToDate);
+        s.record(Outcome::Skipped);
+        s.record(Outcome::Failed);
+        s.record(Outcome::Indexed);
+        assert_eq!(s.total, 5);
+        assert_eq!(s.indexed, 2);
+        assert_eq!(s.up_to_date, 1);
+        assert_eq!(s.skipped, 1);
+        assert_eq!(s.failed, 1);
+    }
+
+    #[test]
+    fn empty_repos_dir_yields_zero_summary() {
+        let d = tempfile::tempdir().unwrap();
+        let mut c = Config::defaults().unwrap();
+        c.repos_dir = d.path().join("none").to_string_lossy().into_owned();
+        c.cache_dir = d.path().join("cache").to_string_lossy().into_owned();
+        let summary = run_refresh(&c, &RefreshOptions::default(), |_| {}).unwrap();
+        assert_eq!(summary.total, 0);
+    }
+}
