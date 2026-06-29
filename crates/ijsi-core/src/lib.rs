@@ -6,10 +6,16 @@
 //! milestone per `docs/PLAN.md`.
 
 pub mod config;
+pub mod ecosystem;
 pub mod error;
+pub mod model;
+pub mod scan;
 
 pub use config::{Config, PartialConfig, YamlVcs};
+pub use ecosystem::Ecosystem;
 pub use error::{CoreError, Result};
+pub use model::{Repo, RepoStatus};
+pub use scan::{discover_repo_paths, is_repo, repo_id, scan};
 
 /// Version of the engine crate (mirrors the workspace version).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
