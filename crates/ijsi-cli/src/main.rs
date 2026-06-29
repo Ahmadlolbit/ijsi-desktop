@@ -1,9 +1,10 @@
 //! Headless `ijsi` CLI: a thin front-end over `ijsi-core`.
 //!
-//! This binary is intentionally minimal for now. It will grow the parity command surface
-//! (`refresh`, `s3`, `config`, `list`, `logs`, `check`, ...) as the engine modules land per
-//! `docs/PLAN.md`. Keeping a CLI over the same engine makes the ported behaviour scriptable
-//! and directly testable against the bash oracle.
+//! Read-only commands are implemented (M1). Mutating commands (refresh, s3, ...) arrive with the
+//! corresponding engine milestones. Keeping a CLI over the same engine makes the ported behaviour
+//! scriptable and testable against the bash oracle.
+
+use ijsi_core::{doctor, status, Config, RepoStatus};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -11,12 +12,154 @@ fn main() {
         Some("version") | Some("--version") | Some("-V") => {
             println!("ijsi {} ({})", env!("CARGO_PKG_VERSION"), ijsi_core::engine_info());
         }
-        Some("help") | Some("--help") | Some("-h") | None => {
-            print_usage();
-        }
+        Some("list") => cmd_list(),
+        Some("check") | Some("doctor") => cmd_check(),
+        Some("config") => cmd_config(args.get(1).map(String::as_str)),
+        Some("help") | Some("--help") | Some("-h") | None => print_usage(),
         Some(other) => {
             eprintln!("ijsi: unknown command: {other}\n");
             print_usage();
+            std::process::exit(1);
+        }
+    }
+}
+
+fn load() -> Config {
+    match Config::load() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("config error: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn status_label(s: RepoStatus) -> &'static str {
+    use RepoStatus::*;
+    match s {
+        Unknown => "unknown",
+        UpToDate => "up-to-date",
+        NeedsIndex => "needs-index",
+        Updating => "updating",
+        InstallingDeps => "installing",
+        Indexing => "indexing",
+        Uploading => "uploading",
+        PrOpen => "pr-open",
+        Skipped => "skipped",
+        Failed => "failed",
+    }
+}
+
+fn cmd_list() {
+    let config = load();
+    let repos = match status::fleet(&config) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("scan error: {e}");
+            std::process::exit(1);
+        }
+    };
+    if repos.is_empty() {
+        println!("No repositories found under {}", config.repos_dir);
+        return;
+    }
+    for r in repos {
+        let branch = r.default_branch.unwrap_or_default();
+        let head = r.head_short.unwrap_or_else(|| "-------".to_string());
+        println!(
+            "{:<28} {:<16} {:<12} {:<11} {}",
+            r.name,
+            format!("{branch}@{head}"),
+            status_label(r.status),
+            r.ecosystem.label(),
+            r.path
+        );
+        if let Some(msg) = r.message {
+            println!("    {msg}");
+        }
+    }
+}
+
+fn cmd_check() {
+    let config = load();
+    let d = doctor::run(&config);
+
+    println!("ijsi {}\n", env!("CARGO_PKG_VERSION"));
+
+    println!("Tools:");
+    for t in &d.tools {
+        let state = match &t.path {
+            Some(p) => p.clone(),
+            None => format!("not found: {}", t.command),
+        };
+        println!("  {:<14} {}", format!("{}:", t.name), state);
+    }
+
+    println!("\nJetBrains IDEs:");
+    if d.ides.is_empty() {
+        println!("  none detected (install via the JetBrains Toolbox)");
+    } else {
+        for ide in &d.ides {
+            println!("  {} {} [{}]  {}", ide.name, ide.version, ide.product_code, ide.home);
+        }
+    }
+
+    println!("\nRepositories:");
+    println!(
+        "  folder:           {} ({})",
+        d.repos_dir,
+        if d.repos_dir_exists { "found" } else { "MISSING" }
+    );
+    println!("  repos discovered: {}", d.repo_count);
+    println!("  branch tracked:   {}", d.default_branch_mode);
+    println!("  intellij.yaml:    {}", d.intellij_yaml_vcs);
+
+    println!("\nHosting (MinIO):");
+    println!(
+        "  public base-url:  {}",
+        d.public_base_url.as_deref().unwrap_or("<unset>")
+    );
+    println!(
+        "  readiness:        {}",
+        if d.minio_ready { "READY" } else { "NOT READY" }
+    );
+    for p in &d.minio_problems {
+        println!("    - {p}");
+    }
+
+    println!("\nCache:  {}", d.cache_dir);
+}
+
+fn cmd_config(sub: Option<&str>) {
+    match sub.unwrap_or("show") {
+        "path" => match Config::config_file_path() {
+            Ok(p) => println!("{}", p.display()),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        },
+        "show" | "" => {
+            let c = load();
+            println!("config file:        {}", Config::config_file_path().map(|p| p.display().to_string()).unwrap_or_default());
+            println!("repos_dir:          {}", c.repos_dir);
+            println!("cache_dir:          {}", c.cache_dir);
+            println!("cli:                {}", c.cli);
+            println!("mc:                 {}", c.mc);
+            println!("composer:           {}", c.composer);
+            println!("toolbox_apps:       {}", c.toolbox_apps);
+            println!("ide:                {}", c.ide);
+            println!("default_branch:     {}", if c.default_branch.is_empty() { "<auto>" } else { &c.default_branch });
+            println!("intellij_yaml_vcs:  {}", c.intellij_yaml_vcs.as_str());
+            println!("s3_alias:           {}", c.s3_alias);
+            println!("s3_endpoint:        {}", if c.s3_endpoint.is_empty() { "<unset>" } else { &c.s3_endpoint });
+            println!("s3_bucket:          {}", if c.s3_bucket.is_empty() { "<unset>" } else { &c.s3_bucket });
+            println!("s3_prefix:          {}", if c.s3_prefix.is_empty() { "<none>" } else { &c.s3_prefix });
+            println!("public_base_url:    {}", c.public_base_url().unwrap_or_else(|| "<auto/none>".to_string()));
+        }
+        other => {
+            eprintln!("config: unknown subcommand: {other}");
+            eprintln!("usage: ijsi config [show|path]");
             std::process::exit(1);
         }
     }
@@ -26,9 +169,12 @@ fn print_usage() {
     println!(
         "ijsi {} - headless engine CLI for ijsi-desktop\n\n\
          USAGE\n  \
-         ijsi version        Print version\n  \
-         ijsi help           This help\n\n\
-         More commands (refresh, s3, config, list, logs, check) arrive as the engine grows.",
+         ijsi list            List discovered repos with computed status\n  \
+         ijsi check | doctor  Tools, IDEs, repos, and MinIO readiness\n  \
+         ijsi config [show|path]  Show resolved config or its file path\n  \
+         ijsi version         Print version\n  \
+         ijsi help            This help\n\n\
+         Mutating commands (refresh, s3) arrive with later milestones.",
         env!("CARGO_PKG_VERSION")
     );
 }
