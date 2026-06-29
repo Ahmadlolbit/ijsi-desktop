@@ -13,6 +13,7 @@ pub mod error;
 pub mod fingerprint;
 pub mod git;
 pub mod ide;
+pub mod indexer;
 pub mod model;
 pub mod proc;
 pub mod scan;
