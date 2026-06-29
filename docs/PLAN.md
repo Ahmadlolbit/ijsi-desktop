@@ -47,7 +47,14 @@ Goal: actually index repos with live progress, in parallel, cancellable.
 - Per-row progress bars + phase labels; Logs page + per-repo log viewer.
 - **Tests:** ff-only skips on dirty/diverged; pipeline result codes; log files created.
 
-## M3 — Upload (MinIO / S3)
+## M3 — Upload (MinIO / S3) — COMPLETE
+
+Delivered across PRs #15-#17: `upload.rs` (readiness/preflight, login, setup + public grant, test,
+streamed `mirror` publish, all probing `mc`/`mcli`), the post-refresh upload step with
+`.needs_upload` retry, the `ijsi s3` CLI command, Tauri s3 commands + a refresh `noUpload` flag,
+and the MinIO page with the live readiness checklist. 51 engine tests pass. End-to-end `mc mirror`
+to a live bucket is left for the owner to drive. Original goal text below.
+
 
 - `upload.rs` preflight/publish/setup/login/test (PARITY 10) — probe `mc` and `mcli`.
 - MinIO page: endpoint/bucket/prefix/url fields, login (keychain + client alias), test, setup

@@ -5,11 +5,14 @@ Newest session on top. Status of milestones is tracked in `PLAN.md`.
 
 ## Current status
 
-- Milestone: **M2 (indexing pipeline)** — complete pending the GUI PR merge.
+- Milestone: **M3 (upload)** — complete pending the MinIO-page PR merge.
 - Repo: https://github.com/Ahmadlolbit/ijsi-desktop (private, MIT, owner Ahmadlolbit).
-- Next concrete step: begin **M3 (upload)** — `upload.rs` (MinIO preflight/publish/setup/login/test,
-  probing `mc`/`mcli`), the MinIO page with the readiness checklist, the `.needs_upload` retry, and
-  the index-without-upload path. Then M4 (intellij.yaml extract/merge + worktree PR + diff preview).
+- Next concrete step: begin **M4 (intellij.yaml PR flow)** — `intellij_yaml.rs` (extract + merge +
+  unignore, PARITY 7/8, merge must be a fixed point), `pr.rs` (throwaway-worktree PR flow, PARITY
+  9, idempotent), the VCS modes (off/leave/pr), and a diff preview + clickable PR link in the UI.
+- Note: the owner has a working MinIO (`ijsi` alias in `mcli`) with `jetbrains-index*` buckets; the
+  native app's own config still needs its `s3Endpoint`/`s3Bucket` set (Settings or `s3 login`) to
+  be upload-ready, since it does not read the bash tool's config file.
 
 ## Important conventions (do not regress)
 
@@ -93,5 +96,18 @@ Built the indexing pipeline end to end (PRs #11-#14):
   selected with live per-row status; new Logs page. `pnpm build` passes.
 - Owner instruction (2026-06-29): no AI attribution on commits/PRs from PR #10 onward.
 
-Next: M3 (upload). `upload.rs` for MinIO preflight/publish/setup, the MinIO page, and the
-`.needs_upload` retry; then M4 (intellij.yaml extract/merge + worktree PR).
+### Session 1 (continued) — 2026-06-29 — M3 complete
+
+Built the MinIO upload path (PRs #15-#17):
+
+- Engine `upload`: readiness/preflight (reuses doctor's pure check), set_alias (login), set_public,
+  setup (mb + public grant + no-prefix warning), test_connection, and a streamed `mirror` publish;
+  all through `mc`/`mcli`. `run_refresh` now uploads once after indexing when ready, clearing
+  `.needs_upload` on success. 51 engine tests pass.
+- CLI `ijsi s3 [status|login|setup|test|sync]` (hidden secret via rpassword). Verified live:
+  `s3 status`/`s3 test` connected through `mcli` to the owner's configured MinIO.
+- GUI: Tauri s3 commands + refresh `noUpload`; MinIO page with the live readiness checklist,
+  credentials/bucket forms, test/setup/re-upload actions. `pnpm build` passes.
+
+Next: M4 (intellij.yaml PR flow) - extract/merge (fixed point) + the throwaway-worktree PR, the
+VCS modes, and a diff preview with a clickable PR link.
