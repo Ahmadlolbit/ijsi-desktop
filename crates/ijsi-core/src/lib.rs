@@ -2,8 +2,14 @@
 //!
 //! All correctness-critical behaviour ported from the `ijsi` bash oracle lives here so it can
 //! be unit-tested independently of any UI. See `docs/PARITY.md` for the behaviours this crate
-//! must reproduce. This file currently holds the seed utilities; modules (config, scan, ide,
-//! git, fingerprint, ...) land milestone by milestone per `docs/PLAN.md`.
+//! must reproduce. Modules (config, scan, ide, git, fingerprint, ...) land milestone by
+//! milestone per `docs/PLAN.md`.
+
+pub mod config;
+pub mod error;
+
+pub use config::{Config, PartialConfig, YamlVcs};
+pub use error::{CoreError, Result};
 
 /// Version of the engine crate (mirrors the workspace version).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
