@@ -15,6 +15,7 @@ pub mod git;
 pub mod ide;
 pub mod indexer;
 pub mod jobqueue;
+pub mod logs;
 pub mod model;
 pub mod proc;
 pub mod scan;
