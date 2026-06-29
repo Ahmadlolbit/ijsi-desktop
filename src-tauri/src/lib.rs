@@ -7,6 +7,7 @@ use serde::Serialize;
 use tauri::Emitter;
 
 use ijsi_core::installer::{self, InstallerReport};
+use ijsi_core::maintenance;
 use ijsi_core::upload::{self, Readiness, SetupReport};
 use ijsi_core::{
     doctor, ide, logs, status, Config, Doctor, Ide, RefreshOptions, RefreshSummary, Repo,
@@ -177,6 +178,27 @@ async fn install_tool(app: tauri::AppHandle, tool_id: String) -> std::result::Re
     }
 }
 
+/// Forget every repo's stored fingerprint; returns how many were cleared.
+#[tauri::command]
+fn reset_state() -> std::result::Result<usize, String> {
+    let config = Config::load().map_err(|e| e.to_string())?;
+    maintenance::reset_all_state(&config).map_err(|e| e.to_string())
+}
+
+/// Delete old run logs, keeping the newest `keep`; returns how many were removed.
+#[tauri::command]
+fn prune_logs(keep: usize) -> std::result::Result<usize, String> {
+    let config = Config::load().map_err(|e| e.to_string())?;
+    maintenance::prune_logs(&config, keep).map_err(|e| e.to_string())
+}
+
+/// Remove the entire cache directory and recreate the skeleton.
+#[tauri::command]
+fn clear_cache() -> std::result::Result<(), String> {
+    let config = Config::load().map_err(|e| e.to_string())?;
+    maintenance::clear_cache(&config).map_err(|e| e.to_string())
+}
+
 #[derive(Serialize)]
 struct YamlDiff {
     branch: String,
@@ -219,7 +241,10 @@ pub fn run() {
             s3_sync,
             intellij_yaml_diff,
             installer_report,
-            install_tool
+            install_tool,
+            reset_state,
+            prune_logs,
+            clear_cache
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

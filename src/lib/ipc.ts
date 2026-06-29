@@ -167,4 +167,7 @@ export const ipc = {
   installTool: (toolId: string) => invoke<void>("install_tool", { toolId }),
   onInstallProgress: (cb: (line: string) => void) =>
     listen<string>("install:progress", (e) => cb(e.payload)),
+  resetState: () => invoke<number>("reset_state"),
+  pruneLogs: (keep: number) => invoke<number>("prune_logs", { keep }),
+  clearCache: () => invoke<void>("clear_cache"),
 };
