@@ -1,0 +1,22 @@
+# Workspace root for ijsi-desktop.
+# Members:
+#   crates/ijsi-core  - the engine (parity logic; pure, unit-tested)
+#   crates/ijsi-cli   - headless CLI front-end over the engine
+#   src-tauri         - the Tauri desktop app (GUI front-end over the engine)
+[workspace]
+resolver = "2"
+members = ["src-tauri", "crates/ijsi-core", "crates/ijsi-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Ahmad (Ahmadlolbit)"]
+repository = "https://github.com/Ahmadlolbit/ijsi-desktop"
+
+[workspace.dependencies]
+ijsi-core = { path = "crates/ijsi-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+thiserror = "2"

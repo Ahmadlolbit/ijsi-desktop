@@ -5,10 +5,19 @@ Newest session on top. Status of milestones is tracked in `PLAN.md`.
 
 ## Current status
 
-- Milestone: **M0 (Foundation)** — in progress.
+- Milestone: **M0 (Foundation)** — complete pending the scaffold PR merge.
 - Repo: https://github.com/Ahmadlolbit/ijsi-desktop (private, MIT, owner Ahmadlolbit).
-- Next concrete step: scaffold the Cargo workspace + Tauri 2 app + React/Tailwind/shadcn
-  frontend that builds and launches an empty window (`pnpm tauri dev`). Then begin M1.
+- Next concrete step: begin **M1 (read-only fleet view)** — `config`, `ide`, `scan`,
+  `fingerprint`, `doctor` in `ijsi-core`, surfaced in a real Repositories page (this is where
+  shadcn/ui components get added).
+
+## Build / run commands (verified on the owner's machine)
+
+- Frontend build: `pnpm build` (tsc + vite). App + frontend dev: `pnpm tauri dev`.
+- Engine tests: `cargo test -p ijsi-core`. CLI: `cargo run -p ijsi-cli -- version`.
+- Full app build: `cargo build -p ijsi-desktop` (or `pnpm tauri build`).
+- Note: pnpm 11 needs esbuild's build allowed (`pnpm-workspace.yaml: allowBuilds`) and
+  `verify-deps-before-run=false` in `.npmrc`; both are committed.
 
 ## Open decisions / notes
 
@@ -43,8 +52,13 @@ Scope-setting and foundation.
   parity invariants) + index.
 - Initialized the GitHub repo and pushed `main` (initial commit: LICENSE, README, .gitignore,
   PR template, vendored oracle + brief under `reference/`).
-- Wrote planning docs on branch `docs/planning-foundation`: CLAUDE.md, docs/PARITY.md,
-  docs/ARCHITECTURE.md, docs/PLAN.md, docs/PROGRESS.md. (This PR.)
+- Wrote planning docs (PR #1, merged): CLAUDE.md, docs/PARITY.md, docs/ARCHITECTURE.md,
+  docs/PLAN.md, docs/PROGRESS.md.
+- Scaffolded the app (PR #2): Cargo workspace with `ijsi-core` (engine, seeded with
+  `sanitize_id` + tests), `ijsi-cli` (headless `ijsi` binary), and `src-tauri` (Tauri 2)
+  wired to the engine via an `app_info` command; React 19 + Vite 7 frontend with a
+  Tailwind v4 app shell and the `@/` path alias. Verified: `pnpm build` succeeds,
+  `cargo test -p ijsi-core` passes (2/2), the CLI runs.
 
-Next session: open and merge the planning-docs PR if not already merged, then land the
-workspace + Tauri scaffold PR (M0 final item), then start M1 (read-only fleet view).
+Next session: start M1 (read-only fleet view) — config + IDE detection + repo scan +
+fingerprint + doctor in the engine, and the first real shadcn/ui-based Repositories page.
