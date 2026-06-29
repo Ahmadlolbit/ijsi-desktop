@@ -3,6 +3,25 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import {
+  isPermissionGranted,
+  requestPermission,
+  sendNotification,
+} from "@tauri-apps/plugin-notification";
+
+async function notify(title: string, body: string) {
+  try {
+    let granted = await isPermissionGranted();
+    if (!granted) {
+      granted = (await requestPermission()) === "granted";
+    }
+    if (granted) {
+      sendNotification({ title, body });
+    }
+  } catch {
+    // notifications are best-effort
+  }
+}
 
 export interface AppInfo {
   name: string;
@@ -171,4 +190,5 @@ export const ipc = {
   resetState: () => invoke<number>("reset_state"),
   pruneLogs: (keep: number) => invoke<number>("prune_logs", { keep }),
   clearCache: () => invoke<void>("clear_cache"),
+  notify: (title: string, body: string) => notify(title, body),
 };
