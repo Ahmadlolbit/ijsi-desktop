@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 directories = "6.0.0"
 hex = "0.4.3"
+os_pipe = "1.2.3"
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11.0"
