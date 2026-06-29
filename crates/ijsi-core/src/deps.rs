@@ -34,7 +34,12 @@ pub fn install_command(
         // Exact parity with the oracle.
         Ecosystem::Php => Some(cmd(
             &config.composer,
-            &["install", "--no-interaction", "--no-progress", "--prefer-dist"],
+            &[
+                "install",
+                "--no-interaction",
+                "--no-progress",
+                "--prefer-dist",
+            ],
         )),
         Ecosystem::JavaScript => {
             if exists("pnpm-lock.yaml") {
@@ -82,7 +87,12 @@ mod tests {
         assert_eq!(cmd.program, "composer");
         assert_eq!(
             cmd.args,
-            vec!["install", "--no-interaction", "--no-progress", "--prefer-dist"]
+            vec![
+                "install",
+                "--no-interaction",
+                "--no-progress",
+                "--prefer-dist"
+            ]
         );
     }
 
@@ -91,7 +101,12 @@ mod tests {
         let c = Config::defaults().unwrap();
         let d = tempdir().unwrap();
         fs::write(d.path().join("pnpm-lock.yaml"), b"").unwrap();
-        assert_eq!(install_command(&c, d.path(), Ecosystem::JavaScript).unwrap().program, "pnpm");
+        assert_eq!(
+            install_command(&c, d.path(), Ecosystem::JavaScript)
+                .unwrap()
+                .program,
+            "pnpm"
+        );
 
         let d2 = tempdir().unwrap();
         fs::write(d2.path().join("package-lock.json"), b"{}").unwrap();

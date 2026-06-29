@@ -152,7 +152,9 @@ mod tests {
     fn preflight_flags_missing_client_bucket_and_url() {
         let c = Config::defaults().unwrap(); // empty bucket, no endpoint
         let problems = preflight_problems(&c, false, false);
-        assert!(problems.iter().any(|p| p.contains("MinIO client not found")));
+        assert!(problems
+            .iter()
+            .any(|p| p.contains("MinIO client not found")));
         assert!(problems.iter().any(|p| p.contains("bucket name not set")));
         assert!(problems.iter().any(|p| p.contains("public base URL")));
     }

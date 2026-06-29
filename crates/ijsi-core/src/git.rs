@@ -51,7 +51,12 @@ pub fn default_branch(config: &Config, repo: &Path) -> String {
     }
     if run_git(
         repo,
-        &["show-ref", "--verify", "--quiet", "refs/remotes/origin/main"],
+        &[
+            "show-ref",
+            "--verify",
+            "--quiet",
+            "refs/remotes/origin/main",
+        ],
     )
     .is_ok()
     {
@@ -59,7 +64,12 @@ pub fn default_branch(config: &Config, repo: &Path) -> String {
     }
     if run_git(
         repo,
-        &["show-ref", "--verify", "--quiet", "refs/remotes/origin/master"],
+        &[
+            "show-ref",
+            "--verify",
+            "--quiet",
+            "refs/remotes/origin/master",
+        ],
     )
     .is_ok()
     {
@@ -103,7 +113,11 @@ pub fn current_branch(repo: &Path) -> String {
 pub fn fast_forward(repo: &Path, branch: &str) -> Result<()> {
     let current = current_branch(repo);
     if current != branch {
-        let on = if current.is_empty() { "a detached HEAD" } else { current.as_str() };
+        let on = if current.is_empty() {
+            "a detached HEAD"
+        } else {
+            current.as_str()
+        };
         return Err(CoreError::Git(format!(
             "not on {branch} (on {on}); skipping to avoid switching your branch"
         )));
@@ -124,13 +138,29 @@ mod tests {
     use tempfile::tempdir;
 
     fn g(repo: &Path, args: &[&str]) {
-        let out = Command::new("git").arg("-C").arg(repo).args(args).output().expect("git");
-        assert!(out.status.success(), "git {:?}: {}", args, String::from_utf8_lossy(&out.stderr));
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(args)
+            .output()
+            .expect("git");
+        assert!(
+            out.status.success(),
+            "git {:?}: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     fn rev(repo: &Path, what: &str) -> String {
         String::from_utf8_lossy(
-            &Command::new("git").arg("-C").arg(repo).args(["rev-parse", what]).output().unwrap().stdout,
+            &Command::new("git")
+                .arg("-C")
+                .arg(repo)
+                .args(["rev-parse", what])
+                .output()
+                .unwrap()
+                .stdout,
         )
         .trim()
         .to_string()
@@ -145,7 +175,10 @@ mod tests {
         g(&repo, &["config", "user.name", "t"]);
         fs::write(repo.join("f.txt"), b"1\n").unwrap();
         g(&repo, &["add", "-A"]);
-        g(&repo, &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "c1"]);
+        g(
+            &repo,
+            &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "c1"],
+        );
         g(&repo, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
         (d, repo)
     }
@@ -157,14 +190,21 @@ mod tests {
         // Advance, point origin/main at the new commit, then move local main back to c1.
         fs::write(repo.join("f.txt"), b"2\n").unwrap();
         g(&repo, &["add", "-A"]);
-        g(&repo, &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "c2"]);
+        g(
+            &repo,
+            &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "c2"],
+        );
         let c2 = rev(&repo, "HEAD");
         g(&repo, &["update-ref", "refs/remotes/origin/main", &c2]);
         g(&repo, &["reset", "--hard", "-q", &c1]);
 
         assert_eq!(rev(&repo, "HEAD"), c1);
         fast_forward(&repo, "main").unwrap();
-        assert_eq!(rev(&repo, "HEAD"), c2, "local main fast-forwarded to origin/main");
+        assert_eq!(
+            rev(&repo, "HEAD"),
+            c2,
+            "local main fast-forwarded to origin/main"
+        );
     }
 
     #[test]
@@ -174,17 +214,26 @@ mod tests {
         // Local commit on main.
         fs::write(repo.join("f.txt"), b"local\n").unwrap();
         g(&repo, &["add", "-A"]);
-        g(&repo, &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "local"]);
+        g(
+            &repo,
+            &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "local"],
+        );
         // A different commit for origin/main, built detached so local main keeps its own history.
         g(&repo, &["checkout", "-q", "--detach", &c1]);
         fs::write(repo.join("f.txt"), b"remote\n").unwrap();
         g(&repo, &["add", "-A"]);
-        g(&repo, &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "remote"]);
+        g(
+            &repo,
+            &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "remote"],
+        );
         let remote = rev(&repo, "HEAD");
         g(&repo, &["update-ref", "refs/remotes/origin/main", &remote]);
         g(&repo, &["checkout", "-q", "main"]);
 
-        assert!(fast_forward(&repo, "main").is_err(), "diverged must not fast-forward");
+        assert!(
+            fast_forward(&repo, "main").is_err(),
+            "diverged must not fast-forward"
+        );
     }
 
     #[test]

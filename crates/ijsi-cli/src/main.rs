@@ -12,7 +12,11 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("version") | Some("--version") | Some("-V") => {
-            println!("ijsi {} ({})", env!("CARGO_PKG_VERSION"), ijsi_core::engine_info());
+            println!(
+                "ijsi {} ({})",
+                env!("CARGO_PKG_VERSION"),
+                ijsi_core::engine_info()
+            );
         }
         Some("list") => cmd_list(),
         Some("refresh") => cmd_refresh(&args[1..]),
@@ -169,13 +173,36 @@ fn cmd_s3(args: &[String]) {
     match sub {
         "status" | "" => {
             let r = upload::readiness(&config);
-            println!("MinIO client:      {}", r.client.as_deref().unwrap_or("not found"));
+            println!(
+                "MinIO client:      {}",
+                r.client.as_deref().unwrap_or("not found")
+            );
             println!("Alias:             {}", config.s3_alias);
-            println!("Endpoint:          {}", if config.s3_endpoint.is_empty() { "<unset>" } else { &config.s3_endpoint });
-            println!("Bucket:            {}", if config.s3_bucket.is_empty() { "<unset>" } else { &config.s3_bucket });
+            println!(
+                "Endpoint:          {}",
+                if config.s3_endpoint.is_empty() {
+                    "<unset>"
+                } else {
+                    &config.s3_endpoint
+                }
+            );
+            println!(
+                "Bucket:            {}",
+                if config.s3_bucket.is_empty() {
+                    "<unset>"
+                } else {
+                    &config.s3_bucket
+                }
+            );
             println!("Upload target:     {}", r.target);
-            println!("Public base URL:   {}", r.public_base_url.as_deref().unwrap_or("<unset>"));
-            println!("Readiness:         {}", if r.ready { "READY" } else { "NOT READY" });
+            println!(
+                "Public base URL:   {}",
+                r.public_base_url.as_deref().unwrap_or("<unset>")
+            );
+            println!(
+                "Readiness:         {}",
+                if r.ready { "READY" } else { "NOT READY" }
+            );
             for p in &r.problems {
                 println!("  - {p}");
             }
@@ -254,7 +281,10 @@ fn cmd_s3_login(mut config: Config) {
             if let Err(e) = config.save() {
                 eprintln!("warning: credentials stored, but could not save config: {e}");
             }
-            println!("Saved credentials to the MinIO client alias '{}'.", config.s3_alias);
+            println!(
+                "Saved credentials to the MinIO client alias '{}'.",
+                config.s3_alias
+            );
         }
         Err(e) => {
             eprintln!("{e}");
@@ -284,7 +314,10 @@ fn cmd_reset_state(args: &[String]) {
                 Some(p) => {
                     let id = ijsi_core::scan::repo_id(&p);
                     let _ = maintenance::reset_repo_state(&config, &id);
-                    println!("State reset for {} (next refresh re-indexes it).", p.display());
+                    println!(
+                        "State reset for {} (next refresh re-indexes it).",
+                        p.display()
+                    );
                 }
                 None => {
                     eprintln!("No matching repo for: {name}");
@@ -342,7 +375,10 @@ fn cmd_check() {
         println!("  none detected (install via the JetBrains Toolbox)");
     } else {
         for ide in &d.ides {
-            println!("  {} {} [{}]  {}", ide.name, ide.version, ide.product_code, ide.home);
+            println!(
+                "  {} {} [{}]  {}",
+                ide.name, ide.version, ide.product_code, ide.home
+            );
         }
     }
 
@@ -350,7 +386,11 @@ fn cmd_check() {
     println!(
         "  folder:           {} ({})",
         d.repos_dir,
-        if d.repos_dir_exists { "found" } else { "MISSING" }
+        if d.repos_dir_exists {
+            "found"
+        } else {
+            "MISSING"
+        }
     );
     println!("  repos discovered: {}", d.repo_count);
     println!("  branch tracked:   {}", d.default_branch_mode);
@@ -383,7 +423,12 @@ fn cmd_config(sub: Option<&str>) {
         },
         "show" | "" => {
             let c = load();
-            println!("config file:        {}", Config::config_file_path().map(|p| p.display().to_string()).unwrap_or_default());
+            println!(
+                "config file:        {}",
+                Config::config_file_path()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default()
+            );
             println!("repos_dir:          {}", c.repos_dir);
             println!("cache_dir:          {}", c.cache_dir);
             println!("cli:                {}", c.cli);
@@ -391,13 +436,45 @@ fn cmd_config(sub: Option<&str>) {
             println!("composer:           {}", c.composer);
             println!("toolbox_apps:       {}", c.toolbox_apps);
             println!("ide:                {}", c.ide);
-            println!("default_branch:     {}", if c.default_branch.is_empty() { "<auto>" } else { &c.default_branch });
+            println!(
+                "default_branch:     {}",
+                if c.default_branch.is_empty() {
+                    "<auto>"
+                } else {
+                    &c.default_branch
+                }
+            );
             println!("intellij_yaml_vcs:  {}", c.intellij_yaml_vcs.as_str());
             println!("s3_alias:           {}", c.s3_alias);
-            println!("s3_endpoint:        {}", if c.s3_endpoint.is_empty() { "<unset>" } else { &c.s3_endpoint });
-            println!("s3_bucket:          {}", if c.s3_bucket.is_empty() { "<unset>" } else { &c.s3_bucket });
-            println!("s3_prefix:          {}", if c.s3_prefix.is_empty() { "<none>" } else { &c.s3_prefix });
-            println!("public_base_url:    {}", c.public_base_url().unwrap_or_else(|| "<auto/none>".to_string()));
+            println!(
+                "s3_endpoint:        {}",
+                if c.s3_endpoint.is_empty() {
+                    "<unset>"
+                } else {
+                    &c.s3_endpoint
+                }
+            );
+            println!(
+                "s3_bucket:          {}",
+                if c.s3_bucket.is_empty() {
+                    "<unset>"
+                } else {
+                    &c.s3_bucket
+                }
+            );
+            println!(
+                "s3_prefix:          {}",
+                if c.s3_prefix.is_empty() {
+                    "<none>"
+                } else {
+                    &c.s3_prefix
+                }
+            );
+            println!(
+                "public_base_url:    {}",
+                c.public_base_url()
+                    .unwrap_or_else(|| "<auto/none>".to_string())
+            );
         }
         other => {
             eprintln!("config: unknown subcommand: {other}");

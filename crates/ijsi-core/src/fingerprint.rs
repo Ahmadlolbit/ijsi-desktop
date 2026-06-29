@@ -155,7 +155,14 @@ mod tests {
             repo,
             &["-c", "commit.gpgsign=false", "commit", "-q", "-m", msg],
         );
-        git(repo, &["update-ref", &format!("refs/remotes/origin/{branch}"), "HEAD"]);
+        git(
+            repo,
+            &[
+                "update-ref",
+                &format!("refs/remotes/origin/{branch}"),
+                "HEAD",
+            ],
+        );
     }
 
     fn init_repo(name: &str) -> (tempfile::TempDir, PathBuf) {
@@ -195,7 +202,10 @@ mod tests {
         commit_as_origin(&repo, "main", "add intellij.yaml");
         let fp2 = compute(&cfg(), &repo, "main", None, Ecosystem::Php).unwrap();
 
-        assert_eq!(fp1, fp2, "intellij.yaml-only change must not change the fingerprint");
+        assert_eq!(
+            fp1, fp2,
+            "intellij.yaml-only change must not change the fingerprint"
+        );
     }
 
     #[test]
@@ -205,7 +215,11 @@ mod tests {
         let fp1 = compute(&cfg(), &repo, "main", None, Ecosystem::Php).unwrap();
 
         // The lock is hashed from the working tree; a new package -> new lock -> new fingerprint.
-        fs::write(repo.join("composer.lock"), b"{\"packages\":[{\"name\":\"new\"}]}\n").unwrap();
+        fs::write(
+            repo.join("composer.lock"),
+            b"{\"packages\":[{\"name\":\"new\"}]}\n",
+        )
+        .unwrap();
         let fp2 = compute(&cfg(), &repo, "main", None, Ecosystem::Php).unwrap();
 
         assert_ne!(fp1, fp2, "composer.lock change must change the fingerprint");
@@ -221,7 +235,10 @@ mod tests {
         commit_as_origin(&repo, "main", "change source");
         let fp2 = compute(&cfg(), &repo, "main", None, Ecosystem::Php).unwrap();
 
-        assert_ne!(fp1, fp2, "a tracked source change must change the fingerprint");
+        assert_ne!(
+            fp1, fp2,
+            "a tracked source change must change the fingerprint"
+        );
     }
 
     #[test]

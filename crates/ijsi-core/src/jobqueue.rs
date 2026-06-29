@@ -85,8 +85,7 @@ fn match_only(path: &Path, only: &[String]) -> bool {
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    only
-        .iter()
+    only.iter()
         .any(|n| !n.is_empty() && (base == *n || base.contains(n.as_str())))
 }
 
@@ -111,7 +110,9 @@ pub fn run_refresh(
     let queue = Arc::new(Mutex::new(paths.into_iter().collect::<VecDeque<_>>()));
     let summary = Arc::new(Mutex::new(RefreshSummary::default()));
 
-    let cpus = thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+    let cpus = thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(2);
     let workers = cpus.saturating_sub(2).max(1);
 
     let ides_ref = &ides;
@@ -165,7 +166,10 @@ fn run_upload(
             repo_id: "upload".to_string(),
             status: RepoStatus::Skipped,
             line: None,
-            message: Some(format!("upload skipped (not ready): {}", ready.problems.join("; "))),
+            message: Some(format!(
+                "upload skipped (not ready): {}",
+                ready.problems.join("; ")
+            )),
             done: true,
             log_path: None,
         });
@@ -259,7 +263,11 @@ fn run_one(
     // 1) fetch
     emit(RepoStatus::Updating, None);
     if git::fetch(path).is_err() {
-        terminal(RepoStatus::Skipped, "git fetch failed (no network or remote?)", None);
+        terminal(
+            RepoStatus::Skipped,
+            "git fetch failed (no network or remote?)",
+            None,
+        );
         return Outcome::Skipped;
     }
 
@@ -277,7 +285,11 @@ fn run_one(
             std::path::PathBuf::from(&i.home)
         }
         _ => {
-            terminal(RepoStatus::Skipped, "no JetBrains IDE found for this project", None);
+            terminal(
+                RepoStatus::Skipped,
+                "no JetBrains IDE found for this project",
+                None,
+            );
             return Outcome::Skipped;
         }
     };
@@ -286,7 +298,11 @@ fn run_one(
     let fp = match fingerprint::compute(config, path, &branch, Some(&ide_home), ecosystem) {
         Ok(f) => f,
         Err(_) => {
-            terminal(RepoStatus::Skipped, "could not compute fingerprint (git error?)", None);
+            terminal(
+                RepoStatus::Skipped,
+                "could not compute fingerprint (git error?)",
+                None,
+            );
             return Outcome::Skipped;
         }
     };
@@ -300,7 +316,11 @@ fn run_one(
     let mut logf = match File::create(&log_path) {
         Ok(f) => f,
         Err(e) => {
-            terminal(RepoStatus::Failed, &format!("could not open log: {e}"), None);
+            terminal(
+                RepoStatus::Failed,
+                &format!("could not open log: {e}"),
+                None,
+            );
             return Outcome::Failed;
         }
     };
@@ -309,7 +329,12 @@ fn run_one(
     // 6) dependency install
     if let Some(cmd) = deps::install_command(config, path, ecosystem) {
         emit(RepoStatus::InstallingDeps, None);
-        let _ = writeln!(logf, "===== dependency install: {} {} =====", cmd.program, cmd.args.join(" "));
+        let _ = writeln!(
+            logf,
+            "===== dependency install: {} {} =====",
+            cmd.program,
+            cmd.args.join(" ")
+        );
         let arg_refs: Vec<&str> = cmd.args.iter().map(String::as_str).collect();
         let ok = {
             let sink = |line: &str| {
@@ -329,7 +354,11 @@ fn run_one(
             }
         };
         if !ok {
-            terminal(RepoStatus::Failed, "dependency install failed (see log)", Some(log_path_str));
+            terminal(
+                RepoStatus::Failed,
+                "dependency install failed (see log)",
+                Some(log_path_str),
+            );
             return Outcome::Failed;
         }
     }
@@ -360,7 +389,11 @@ fn run_one(
         }
     };
     if !indexed {
-        terminal(RepoStatus::Failed, "indexing failed (see log)", Some(log_path_str));
+        terminal(
+            RepoStatus::Failed,
+            "indexing failed (see log)",
+            Some(log_path_str),
+        );
         return Outcome::Failed;
     }
 

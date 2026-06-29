@@ -324,7 +324,10 @@ mod tests {
         // MinIO client is not packaged everywhere.
         let mc = TOOLS.iter().find(|t| t.id == "minio-client").unwrap();
         assert_eq!(package_for(mc, PackageManager::Apt), None);
-        assert_eq!(package_for(mc, PackageManager::Pacman), Some("minio-client"));
+        assert_eq!(
+            package_for(mc, PackageManager::Pacman),
+            Some("minio-client")
+        );
     }
 
     #[test]

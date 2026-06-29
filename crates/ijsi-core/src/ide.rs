@@ -234,8 +234,20 @@ mod tests {
     #[test]
     fn select_prefers_ecosystem_then_falls_back_to_newest() {
         let ides = vec![
-            Ide { home: "/a".into(), name: "GoLand".into(), version: "2026.1.1".into(), product_code: "GO".into(), build: String::new() },
-            Ide { home: "/b".into(), name: "PhpStorm".into(), version: "2026.1.3".into(), product_code: "PS".into(), build: String::new() },
+            Ide {
+                home: "/a".into(),
+                name: "GoLand".into(),
+                version: "2026.1.1".into(),
+                product_code: "GO".into(),
+                build: String::new(),
+            },
+            Ide {
+                home: "/b".into(),
+                name: "PhpStorm".into(),
+                version: "2026.1.3".into(),
+                product_code: "PS".into(),
+                build: String::new(),
+            },
         ];
         assert_eq!(select(&ides, Ecosystem::Php).unwrap().product_code, "PS");
         assert_eq!(select(&ides, Ecosystem::Go).unwrap().product_code, "GO");
