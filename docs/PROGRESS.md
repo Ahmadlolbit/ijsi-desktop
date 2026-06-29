@@ -5,13 +5,14 @@ Newest session on top. Status of milestones is tracked in `PLAN.md`.
 
 ## Current status
 
-- Milestone: **M4 (intellij.yaml PR flow)** — complete pending the diff-UI PR merge.
+- Milestone: **M5 (installer + onboarding)** — complete pending the Setup-page PR merge.
 - Repo: https://github.com/Ahmadlolbit/ijsi-desktop (private, MIT, owner Ahmadlolbit).
-- Next concrete step: **M5 (polish)** — desktop notifications on completion/failure, system tray,
+- Next concrete step: **M6 (polish)** — desktop notifications on completion/failure, system tray,
   per-job cancellation (deferred from M2), maintenance actions (reset-state/prune-logs/clear-cache)
-  in Settings, theming/empty-error states, and broader tests. Then M6/M7 (packaging + CI + release).
-- All five milestone engines (config, scan, ide, git, fingerprint, deps, indexer, jobqueue, upload,
-  intellij_yaml, pr) are in place; the app does scan -> index -> upload -> intellij.yaml PR.
+  in Settings, theming/empty-error states, and broader tests. Then M7 (packaging + CI + release).
+- Engines complete: config, scan, ecosystem, ide, git, fingerprint, deps, indexer, jobqueue,
+  upload, intellij_yaml, pr, installer. The app does scan -> index -> upload -> intellij.yaml PR,
+  and can install missing CLI dependencies.
 - Note: the owner has a working MinIO (`ijsi` alias in `mcli`) with `jetbrains-index*` buckets; the
   native app's own config still needs its `s3Endpoint`/`s3Bucket` set (Settings or `s3 login`) to
   be upload-ready, since it does not read the bash tool's config file.
@@ -122,5 +123,16 @@ Built the intellij.yaml PR flow (PRs #18-#20):
 - GUI: Tauri `intellij_yaml_diff`; the DiffModal (origin vs generated, per-line highlight); PR URLs
   in repo status messages rendered as clickable links (opener plugin). `pnpm build` + Tauri build pass.
 
-Next: M5 (polish) - notifications, tray, cancellation, maintenance actions, theming; then M6/M7
-(packaging + CI + release).
+### Session 1 (continued) — 2026-06-29 — M5 complete
+
+Built the installer/onboarding (PRs #21-#22):
+
+- Engine `installer`: detect the OS package manager (brew/winget/scoop/choco/apt/dnf/pacman/zypper/
+  apk); report missing git/gh/composer/MinIO-client with a ready-to-run install command per tool
+  (Linux system PMs elevated via pkexec then sudo); streamed install. JetBrains IDEs are never
+  installed - the report exposes hasJetbrainsIde + the Toolbox URL. 64 engine tests pass.
+- GUI: Tauri installer_report/install_tool; the Setup page with per-dependency Install buttons,
+  streamed output, and an "Open JetBrains Toolbox" prompt when no IDE is found.
+
+Next: M6 (polish) - notifications, tray, cancellation, maintenance actions (reset-state/prune-logs/
+clear-cache), theming; then M7 (packaging + CI + release).
