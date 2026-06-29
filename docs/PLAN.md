@@ -13,9 +13,11 @@ Milestones build on each other. Each milestone is delivered as one or more small
       frontend. Frontend builds (`pnpm build`); core/CLI build and unit tests pass; the UI calls
       a real `app_info` engine command over the Tauri bridge. shadcn/ui components land in M1.
 
-## M1 — Read-only fleet view (no mutations)
+## M1 — Read-only fleet view (no mutations) — COMPLETE
 
 Goal: open the app, see every repo with correct at-a-glance status, change settings.
+Delivered across PRs #3-#9 (config, ecosystem, scan, git+fingerprint, IDE detection, tools,
+doctor, status; CLI + Tauri exposure; Repositories/Health/Settings pages). 35 engine tests pass.
 
 - `config.rs` (PARITY 1) + Settings page bound to all keys; config file written for coexistence.
 - `ide.rs` IDE detection across OSes (PARITY 2); show detected IDE(s) in Health.

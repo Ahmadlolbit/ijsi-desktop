@@ -5,11 +5,11 @@ Newest session on top. Status of milestones is tracked in `PLAN.md`.
 
 ## Current status
 
-- Milestone: **M0 (Foundation)** — complete pending the scaffold PR merge.
+- Milestone: **M1 (read-only fleet view)** — complete pending the frontend PR merge.
 - Repo: https://github.com/Ahmadlolbit/ijsi-desktop (private, MIT, owner Ahmadlolbit).
-- Next concrete step: begin **M1 (read-only fleet view)** — `config`, `ide`, `scan`,
-  `fingerprint`, `doctor` in `ijsi-core`, surfaced in a real Repositories page (this is where
-  shadcn/ui components get added).
+- Next concrete step: begin **M2 (indexing pipeline)** — `proc.rs` (low-priority streaming
+  subprocess), per-ecosystem dependency install, `indexer.rs`, mutating git fast-forward, the
+  bounded-concurrency `jobqueue`, live per-repo progress, and the Logs page.
 
 ## Build / run commands (verified on the owner's machine)
 
@@ -60,5 +60,20 @@ Scope-setting and foundation.
   Tailwind v4 app shell and the `@/` path alias. Verified: `pnpm build` succeeds,
   `cargo test -p ijsi-core` passes (2/2), the CLI runs.
 
-Next session: start M1 (read-only fleet view) — config + IDE detection + repo scan +
-fingerprint + doctor in the engine, and the first real shadcn/ui-based Repositories page.
+### Session 1 (continued) — 2026-06-29 — M1 complete
+
+Built the read-only fleet view end to end, as a series of small PRs into main:
+
+- Engine (`ijsi-core`): `config` (PARITY 1, three-layer precedence), `ecosystem` (PARITY 4,
+  all JetBrains-supported project types), `scan` + `repo_id` (PARITY 3), read-only `git`
+  (PARITY 5) and the byte-exact `fingerprint` gate (PARITY 6, with the four required tests),
+  `ide` detection across platforms (PARITY 2), `tools` (probes `mc` and `mcli`), `doctor`
+  (PARITY 14), and `status` enrichment (`evaluate`/`fleet`). 35 engine tests pass.
+- Exposed via the `ijsi` CLI (`list`, `check`, `config`) and Tauri commands
+  (`get_config`, `set_config`, `scan_repos`, `run_doctor`, `detect_ides`). Verified live: the
+  CLI detected `mcli`, all four installed IDEs, and the correct MinIO preflight.
+- Frontend: IPC layer + UI primitives + Repositories, Health, and Settings pages wired to the
+  commands; `pnpm build` passes.
+
+Next: M2 (indexing pipeline). The engine modules `proc`, `deps`, `indexer`, mutating `git`
+fast-forward, and `jobqueue` come first, then live progress UI and the Logs page.
