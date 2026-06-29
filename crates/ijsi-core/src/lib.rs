@@ -8,6 +8,8 @@
 pub mod config;
 pub mod ecosystem;
 pub mod error;
+pub mod fingerprint;
+pub mod git;
 pub mod model;
 pub mod scan;
 
