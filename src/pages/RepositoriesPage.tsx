@@ -70,7 +70,12 @@ export function RepositoriesPage() {
       );
     });
     try {
-      setSummary(await ipc.refresh(force, only));
+      const s = await ipc.refresh(force, only);
+      setSummary(s);
+      void ipc.notify(
+        s.failed > 0 ? "ijsi refresh finished with failures" : "ijsi refresh complete",
+        `indexed ${s.indexed} · up to date ${s.upToDate} · skipped ${s.skipped} · failed ${s.failed}`,
+      );
     } catch (e) {
       setError(String(e));
     } finally {
