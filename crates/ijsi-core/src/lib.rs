@@ -6,6 +6,7 @@
 //! milestone per `docs/PLAN.md`.
 
 pub mod config;
+pub mod doctor;
 pub mod ecosystem;
 pub mod error;
 pub mod fingerprint;
@@ -13,13 +14,17 @@ pub mod git;
 pub mod ide;
 pub mod model;
 pub mod scan;
+pub mod status;
+pub mod tools;
 
 pub use config::{Config, PartialConfig, YamlVcs};
+pub use doctor::Doctor;
 pub use ecosystem::Ecosystem;
 pub use error::{CoreError, Result};
 pub use ide::Ide;
 pub use model::{Repo, RepoStatus};
 pub use scan::{discover_repo_paths, is_repo, repo_id, scan};
+pub use status::{evaluate, fleet};
 
 /// Version of the engine crate (mirrors the workspace version).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
