@@ -5,14 +5,16 @@ Newest session on top. Status of milestones is tracked in `PLAN.md`.
 
 ## Current status
 
-- Milestone: **M5 (installer + onboarding)** — complete pending the Setup-page PR merge.
+- Milestones: **M0-M7 addressed.** M6 core polish done (maintenance, cancellation, notifications);
+  M7 packaging done (CI + release workflows + bundle metadata). Deferred polish: light theme,
+  system tray, adaptive small-window layout, and macOS/Windows code signing.
 - Repo: https://github.com/Ahmadlolbit/ijsi-desktop (private, MIT, owner Ahmadlolbit).
-- Next concrete step: **M6 (polish)** — desktop notifications on completion/failure, system tray,
-  per-job cancellation (deferred from M2), maintenance actions (reset-state/prune-logs/clear-cache)
-  in Settings, theming/empty-error states, and broader tests. Then M7 (packaging + CI + release).
-- Engines complete: config, scan, ecosystem, ide, git, fingerprint, deps, indexer, jobqueue,
-  upload, intellij_yaml, pr, installer. The app does scan -> index -> upload -> intellij.yaml PR,
-  and can install missing CLI dependencies.
+- The app is feature-complete and shippable via CI: scan -> index -> upload -> intellij.yaml PR,
+  full GUI (Repositories + diff, MinIO, Logs, Health, Setup, Settings), the `ijsi` CLI, and the
+  dependency installer. 67 engine tests; rustfmt-clean; clippy-clean; release build verified.
+- Possible next work: the deferred polish above; a "import bash config" step; per-repo row actions
+  (force-reindex/forget-state context menu); broader service/UI tests; real end-to-end run against
+  the owner's MinIO + IDEs.
 - Note: the owner has a working MinIO (`ijsi` alias in `mcli`) with `jetbrains-index*` buckets; the
   native app's own config still needs its `s3Endpoint`/`s3Bucket` set (Settings or `s3 login`) to
   be upload-ready, since it does not read the bash tool's config file.
@@ -134,5 +136,13 @@ Built the installer/onboarding (PRs #21-#22):
 - GUI: Tauri installer_report/install_tool; the Setup page with per-dependency Install buttons,
   streamed output, and an "Open JetBrains Toolbox" prompt when no IDE is found.
 
-Next: M6 (polish) - notifications, tray, cancellation, maintenance actions (reset-state/prune-logs/
-clear-cache), theming; then M7 (packaging + CI + release).
+### Session 1 (continued) — 2026-06-29 — M6 core + M7
+
+- M6 polish: maintenance actions (PR #23), refresh cancellation (PR #24), desktop notifications
+  (PR #25). Deferred: light theme, system tray, adaptive layout.
+- M7 packaging (PR #26): CI workflow (fmt + clippy + tests + frontend + debug app build) and a
+  release workflow (tauri-action matrix: macOS arm64/x64, Linux, Windows), bundle metadata, and
+  docs/RELEASE.md. Release build verified locally (9 min, ~15 MB). Codebase made rustfmt-clean and
+  clippy-clean (0 warnings).
+
+The roadmap M0-M7 is now addressed; remaining items are the deferred polish noted in Current status.
