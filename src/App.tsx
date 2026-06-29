@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ipc } from "@/lib/ipc";
 import { Sidebar, type PageKey } from "@/components/Sidebar";
 import { RepositoriesPage } from "@/pages/RepositoriesPage";
+import { LogsPage } from "@/pages/LogsPage";
 import { HealthPage } from "@/pages/HealthPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 
@@ -21,6 +22,7 @@ function App() {
       <Sidebar active={page} onNavigate={setPage} engine={engine} />
       <main className="flex flex-1 flex-col overflow-hidden">
         {page === "repos" && <RepositoriesPage />}
+        {page === "logs" && <LogsPage />}
         {page === "health" && <HealthPage />}
         {page === "settings" && <SettingsPage />}
       </main>
