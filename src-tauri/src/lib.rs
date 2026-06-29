@@ -239,6 +239,7 @@ fn intellij_yaml_diff(repo_path: String) -> std::result::Result<YamlDiff, String
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(CancelFlag(Arc::new(AtomicBool::new(false))))
         .invoke_handler(tauri::generate_handler![
             app_info,
