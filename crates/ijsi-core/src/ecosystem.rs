@@ -9,7 +9,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 /// A recognized project ecosystem.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum Ecosystem {
     Php,
@@ -19,13 +19,8 @@ pub enum Ecosystem {
     Jvm,
     Ruby,
     Rust,
+    #[default]
     Unknown,
-}
-
-impl Default for Ecosystem {
-    fn default() -> Self {
-        Ecosystem::Unknown
-    }
 }
 
 /// Detection rule: the first ecosystem whose marker file is present wins. Order is fixed so

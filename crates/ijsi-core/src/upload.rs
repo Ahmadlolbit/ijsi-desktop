@@ -100,10 +100,24 @@ pub fn bucket_ref(config: &Config) -> String {
 /// stored by the client, not by us.
 pub fn set_alias(config: &Config, endpoint: &str, access: &str, secret: &str) -> Result<()> {
     let client = require_client(config)?;
-    if run_ok(&client, &["alias", "set", &config.s3_alias, endpoint, access, secret]) {
+    if run_ok(
+        &client,
+        &["alias", "set", &config.s3_alias, endpoint, access, secret],
+    ) {
         return Ok(());
     }
-    if run_ok(&client, &["config", "host", "add", &config.s3_alias, endpoint, access, secret]) {
+    if run_ok(
+        &client,
+        &[
+            "config",
+            "host",
+            "add",
+            &config.s3_alias,
+            endpoint,
+            access,
+            secret,
+        ],
+    ) {
         return Ok(());
     }
     Err(CoreError::Other(

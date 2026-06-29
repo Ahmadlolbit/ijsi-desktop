@@ -112,11 +112,7 @@ fn s3_status() -> std::result::Result<Readiness, String> {
 
 /// Store MinIO credentials in the client's alias store and persist the endpoint.
 #[tauri::command]
-fn s3_login(
-    endpoint: String,
-    access: String,
-    secret: String,
-) -> std::result::Result<(), String> {
+fn s3_login(endpoint: String, access: String, secret: String) -> std::result::Result<(), String> {
     let mut config = Config::load().map_err(|e| e.to_string())?;
     upload::set_alias(&config, &endpoint, &access, &secret).map_err(|e| e.to_string())?;
     config.s3_endpoint = endpoint;

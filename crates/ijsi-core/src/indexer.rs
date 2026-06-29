@@ -17,9 +17,11 @@ pub fn new_log_path(config: &Config, repo_id: &str) -> PathBuf {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
-    config
-        .log_dir()
-        .join(format!("{repo_id}-{}-{:09}.log", now.as_secs(), now.subsec_nanos()))
+    config.log_dir().join(format!(
+        "{repo_id}-{}-{:09}.log",
+        now.as_secs(),
+        now.subsec_nanos()
+    ))
 }
 
 /// Run the shared-indexes CLI for `repo` against `ide_home`, streaming output to `sink`.

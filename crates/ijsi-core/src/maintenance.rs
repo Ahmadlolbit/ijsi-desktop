@@ -63,7 +63,7 @@ pub fn prune_logs(config: &Config, keep: usize) -> Result<usize> {
             files.push((p, modified));
         }
     }
-    files.sort_by(|a, b| b.1.cmp(&a.1)); // newest first
+    files.sort_by_key(|f| std::cmp::Reverse(f.1)); // newest first
     let mut removed = 0;
     for (p, _) in files.into_iter().skip(keep) {
         if std::fs::remove_file(&p).is_ok() {
@@ -100,7 +100,10 @@ mod tests {
         fs::write(c.state_dir().join("b.sha256"), b"y").unwrap();
         fs::write(c.state_dir().join(".needs_upload"), b"").unwrap();
         assert_eq!(reset_all_state(&c).unwrap(), 2);
-        assert!(c.state_dir().join(".needs_upload").exists(), "marker is preserved");
+        assert!(
+            c.state_dir().join(".needs_upload").exists(),
+            "marker is preserved"
+        );
     }
 
     #[test]

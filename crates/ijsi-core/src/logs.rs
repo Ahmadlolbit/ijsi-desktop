@@ -35,22 +35,25 @@ pub fn list(config: &Config) -> Vec<LogFile> {
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
             out.push(LogFile {
-                name: p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+                name: p
+                    .file_name()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
                 path: p.to_string_lossy().into_owned(),
                 modified_secs: modified,
                 size: meta.len(),
             });
         }
     }
-    out.sort_by(|a, b| b.modified_secs.cmp(&a.modified_secs));
+    out.sort_by_key(|f| std::cmp::Reverse(f.modified_secs));
     out
 }
 
 /// Read a run log's contents. The path must resolve to within the log directory (so the GUI cannot
 /// be used to read arbitrary files).
 pub fn read(config: &Config, path: &str) -> Result<String> {
-    let dir = std::fs::canonicalize(config.log_dir())
-        .map_err(|e| CoreError::io(config.log_dir(), e))?;
+    let dir =
+        std::fs::canonicalize(config.log_dir()).map_err(|e| CoreError::io(config.log_dir(), e))?;
     let target = std::fs::canonicalize(path).map_err(|e| CoreError::io(path, e))?;
     if !target.starts_with(&dir) {
         return Err(CoreError::Other(

@@ -225,8 +225,14 @@ sharedIndex:
 
     #[test]
     fn merge_without_existing_is_just_the_block() {
-        assert_eq!(merge(None, "sharedIndex:\n  url: x"), "sharedIndex:\n  url: x\n");
-        assert_eq!(merge(Some(""), "sharedIndex:\n  url: x"), "sharedIndex:\n  url: x\n");
+        assert_eq!(
+            merge(None, "sharedIndex:\n  url: x"),
+            "sharedIndex:\n  url: x\n"
+        );
+        assert_eq!(
+            merge(Some(""), "sharedIndex:\n  url: x"),
+            "sharedIndex:\n  url: x\n"
+        );
     }
 
     #[test]

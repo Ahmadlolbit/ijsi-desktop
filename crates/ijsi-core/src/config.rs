@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CoreError, Result};
 
 /// How the regenerated `intellij.yaml` reaches version control.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum YamlVcs {
     /// Write the file, touch nothing.
@@ -22,13 +22,8 @@ pub enum YamlVcs {
     /// Write the file and un-exclude it; the user commits it.
     Leave,
     /// Open/refresh the `ijsi/intellij-yaml` pull request (default).
+    #[default]
     Pr,
-}
-
-impl Default for YamlVcs {
-    fn default() -> Self {
-        YamlVcs::Pr
-    }
 }
 
 impl YamlVcs {

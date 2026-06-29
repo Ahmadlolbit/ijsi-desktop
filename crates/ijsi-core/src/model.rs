@@ -7,9 +7,10 @@ use serde::{Deserialize, Serialize};
 use crate::ecosystem::Ecosystem;
 
 /// At-a-glance state of a repository row (Appendix A of the brief).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum RepoStatus {
+    #[default]
     Unknown,
     UpToDate,
     NeedsIndex,
@@ -20,12 +21,6 @@ pub enum RepoStatus {
     PrOpen,
     Skipped,
     Failed,
-}
-
-impl Default for RepoStatus {
-    fn default() -> Self {
-        RepoStatus::Unknown
-    }
 }
 
 /// One repository row. Discovery fills id/name/path/ecosystem; later phases enrich the rest.

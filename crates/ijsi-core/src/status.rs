@@ -63,7 +63,12 @@ mod tests {
             .args(args)
             .output()
             .expect("git");
-        assert!(out.status.success(), "git {:?}: {}", args, String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "git {:?}: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     fn make_repo(dir: &Path) -> PathBuf {
@@ -75,7 +80,10 @@ mod tests {
         fs::write(repo.join("composer.json"), b"{}\n").unwrap();
         fs::write(repo.join("composer.lock"), b"{}\n").unwrap();
         git_cmd(&repo, &["add", "-A"]);
-        git_cmd(&repo, &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"]);
+        git_cmd(
+            &repo,
+            &["-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"],
+        );
         git_cmd(&repo, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
         repo
     }

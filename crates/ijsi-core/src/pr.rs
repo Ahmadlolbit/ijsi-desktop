@@ -14,7 +14,8 @@ use crate::{git, intellij_yaml};
 
 const PR_BRANCH: &str = "ijsi/intellij-yaml";
 const PR_TITLE: &str = "intellij.yaml fix";
-const PR_BODY: &str = "Adds/updates `intellij.yaml` so JetBrains IDEs download the team's prebuilt \
+const PR_BODY: &str =
+    "Adds/updates `intellij.yaml` so JetBrains IDEs download the team's prebuilt \
 shared index (project sources + dependencies) from the configured bucket instead of indexing the \
 project from scratch.\n\nGenerated automatically by ijsi. This PR changes only `intellij.yaml`. \
 Safe to merge after a glance. The `ijsi/intellij-yaml` branch is managed by ijsi and force-pushed \
@@ -73,7 +74,11 @@ pub fn generated_yaml(repo: &Path) -> Option<String> {
 }
 
 fn gh(repo: &Path, args: &[&str]) -> Option<std::process::Output> {
-    Command::new("gh").current_dir(repo).args(args).output().ok()
+    Command::new("gh")
+        .current_dir(repo)
+        .args(args)
+        .output()
+        .ok()
 }
 
 fn gh_succeeds(repo: &Path, args: &[&str]) -> bool {
@@ -94,7 +99,10 @@ fn gh_capture(repo: &Path, args: &[&str]) -> Option<String> {
 }
 
 fn cleanup_worktree(repo: &Path, wt: &Path) {
-    let _ = git::run_git(repo, &["worktree", "remove", "--force", &wt.to_string_lossy()]);
+    let _ = git::run_git(
+        repo,
+        &["worktree", "remove", "--force", &wt.to_string_lossy()],
+    );
     let _ = std::fs::remove_dir_all(wt);
     let _ = git::run_git(repo, &["worktree", "prune"]);
 }
@@ -129,13 +137,19 @@ pub fn open_pr(config: &Config, repo: &Path, repo_id: &str, branch: &str) -> PrR
     if new_cmp == cur.trim_end_matches('\n') {
         return PrResult {
             message: format!("intellij.yaml already current on {branch}"),
-            url: gh_capture(repo, &["pr", "view", PR_BRANCH, "--json", "url", "-q", ".url"]),
+            url: gh_capture(
+                repo,
+                &["pr", "view", PR_BRANCH, "--json", "url", "-q", ".url"],
+            ),
         };
     }
 
     let _ = git::run_git(repo, &["fetch", "origin", PR_BRANCH]);
-    let prcur = git::run_git(repo, &["show", &format!("origin/{PR_BRANCH}:intellij.yaml")])
-        .unwrap_or_default();
+    let prcur = git::run_git(
+        repo,
+        &["show", &format!("origin/{PR_BRANCH}:intellij.yaml")],
+    )
+    .unwrap_or_default();
 
     if new_cmp != prcur.trim_end_matches('\n') {
         let wt = config.pr_worktrees_dir().join(repo_id);
@@ -144,7 +158,14 @@ pub fn open_pr(config: &Config, repo: &Path, repo_id: &str, branch: &str) -> PrR
         let _ = git::run_git(repo, &["worktree", "prune"]);
         if git::run_git(
             repo,
-            &["worktree", "add", "-f", "--detach", &wt_str, &format!("origin/{branch}")],
+            &[
+                "worktree",
+                "add",
+                "-f",
+                "--detach",
+                &wt_str,
+                &format!("origin/{branch}"),
+            ],
         )
         .is_err()
         {
@@ -171,21 +192,37 @@ pub fn open_pr(config: &Config, repo: &Path, repo_id: &str, branch: &str) -> PrR
             cleanup_worktree(repo, &wt);
             return note("could not create the intellij.yaml commit - skipping");
         }
-        if git::run_git(&wt, &["push", "-f", "origin", &format!("HEAD:refs/heads/{PR_BRANCH}")])
-            .is_err()
+        if git::run_git(
+            &wt,
+            &[
+                "push",
+                "-f",
+                "origin",
+                &format!("HEAD:refs/heads/{PR_BRANCH}"),
+            ],
+        )
+        .is_err()
         {
             cleanup_worktree(repo, &wt);
-            return note(format!("pushed nothing: no push access to {PR_BRANCH} - skipping"));
+            return note(format!(
+                "pushed nothing: no push access to {PR_BRANCH} - skipping"
+            ));
         }
         cleanup_worktree(repo, &wt);
     }
 
     // Only an OPEN PR counts as already-open; a merged/closed one must not suppress a new one.
-    let state = gh_capture(repo, &["pr", "view", PR_BRANCH, "--json", "state", "-q", ".state"]);
+    let state = gh_capture(
+        repo,
+        &["pr", "view", PR_BRANCH, "--json", "state", "-q", ".state"],
+    );
     if state.as_deref() == Some("OPEN") {
         return PrResult {
             message: format!("intellij.yaml fix already open (branch {PR_BRANCH} updated)"),
-            url: gh_capture(repo, &["pr", "view", PR_BRANCH, "--json", "url", "-q", ".url"]),
+            url: gh_capture(
+                repo,
+                &["pr", "view", PR_BRANCH, "--json", "url", "-q", ".url"],
+            ),
         };
     }
 
@@ -200,7 +237,9 @@ pub fn open_pr(config: &Config, repo: &Path, repo_id: &str, branch: &str) -> PrR
             message: "opened intellij.yaml fix PR".to_string(),
             url: Some(url),
         },
-        None => note(format!("pushed {PR_BRANCH} but could not open PR (open it manually)")),
+        None => note(format!(
+            "pushed {PR_BRANCH} but could not open PR (open it manually)"
+        )),
     }
 }
 
@@ -227,7 +266,11 @@ mod tests {
     fn write_merged_preserves_existing_sections() {
         let d = tempdir().unwrap();
         let repo = d.path();
-        fs::write(repo.join("intellij.yaml"), "team:\n  owner: x\nsharedIndex:\n  url: OLD\n").unwrap();
+        fs::write(
+            repo.join("intellij.yaml"),
+            "team:\n  owner: x\nsharedIndex:\n  url: OLD\n",
+        )
+        .unwrap();
         let log = "sharedIndex:\n  url: NEW\n";
         assert!(write_merged(repo, log).unwrap());
         let written = fs::read_to_string(repo.join("intellij.yaml")).unwrap();

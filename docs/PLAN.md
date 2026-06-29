@@ -89,14 +89,29 @@ Install buttons + an "Open JetBrains Toolbox" prompt when no IDE is found). 64 e
 - No JetBrains IDE -> open the JetBrains Toolbox website (no IDE auto-install).
 - **Tests:** package-manager selection per OS (mockable); MinIO client name resolution.
 
-## M6 — Polish
+## M6 — Polish — CORE DONE
+
+Delivered (PRs #23-#25): maintenance actions (reset-state / prune-logs / clear-cache; engine + CLI
++ Settings), per-job cancellation (cancel flag through the queue + Tauri + a Cancel button), and
+desktop notifications on refresh completion. Secrets already live in the MinIO client's own store
+(no separate keychain needed). Deferred polish: a light theme, system tray, and adaptive
+small-window layout. Original notes below.
+
 
 - Desktop notifications on completion/failure; system tray.
 - Secure secret storage end to end (keychain), no plaintext.
 - Theming (dark/light), adaptive small-window layout, empty/error states, keyboard nav.
 - Performance: scan + fingerprint on a background pool; responsive UI under load.
 
-## M7 — Packaging & release
+## M7 — Packaging & release — CORE DONE
+
+Delivered (PR #26): GitHub Actions CI (fmt + clippy + tests + frontend build + debug app build on
+Linux) and a release workflow (tauri-action matrix building installers for macOS arm64+x64, Linux,
+and Windows on tag push), bundle metadata (category/description/publisher/deb deps), and
+`docs/RELEASE.md`. Verified the app release-compiles locally (9 min, ~15 MB binary). The codebase
+is rustfmt-clean and clippy-clean. Code signing/notarization is left for when certs are available.
+Original notes below.
+
 
 - Bundles: macOS `.dmg`/`.app`, Windows `.msi`/NSIS, Linux AppImage + `.deb`/`.rpm` (and the
   CLI binary). Code-signing where available. Auto-update via Tauri updater (optional).
