@@ -8,6 +8,8 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
+directories = "6.0.0"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+toml = "1.1.2"
