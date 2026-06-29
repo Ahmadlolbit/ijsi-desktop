@@ -5,6 +5,7 @@ import { RepositoriesPage } from "@/pages/RepositoriesPage";
 import { MinioPage } from "@/pages/MinioPage";
 import { LogsPage } from "@/pages/LogsPage";
 import { HealthPage } from "@/pages/HealthPage";
+import { SetupPage } from "@/pages/SetupPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 
 function App() {
@@ -26,6 +27,7 @@ function App() {
         {page === "minio" && <MinioPage />}
         {page === "logs" && <LogsPage />}
         {page === "health" && <HealthPage />}
+        {page === "setup" && <SetupPage />}
         {page === "settings" && <SettingsPage />}
       </main>
     </div>

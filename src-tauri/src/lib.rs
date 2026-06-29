@@ -6,6 +6,7 @@
 use serde::Serialize;
 use tauri::Emitter;
 
+use ijsi_core::installer::{self, InstallerReport};
 use ijsi_core::upload::{self, Readiness, SetupReport};
 use ijsi_core::{
     doctor, ide, logs, status, Config, Doctor, Ide, RefreshOptions, RefreshSummary, Repo,
@@ -152,6 +153,30 @@ fn read_log(path: String) -> std::result::Result<String, String> {
     logs::read(&config, &path).map_err(|e| e.to_string())
 }
 
+/// Dependency-installer onboarding report.
+#[tauri::command]
+fn installer_report() -> std::result::Result<InstallerReport, String> {
+    let config = Config::load().map_err(|e| e.to_string())?;
+    Ok(installer::report(&config))
+}
+
+/// Install a missing dependency via the OS package manager, streaming output on `install:progress`.
+#[tauri::command]
+async fn install_tool(app: tauri::AppHandle, tool_id: String) -> std::result::Result<(), String> {
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        installer::install(&tool_id, |line| {
+            let _ = app.emit("install:progress", line.to_string());
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    match result {
+        Ok(res) if res.success => Ok(()),
+        Ok(_) => Err("install command failed (see output)".to_string()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 #[derive(Serialize)]
 struct YamlDiff {
     branch: String,
@@ -192,7 +217,9 @@ pub fn run() {
             s3_setup,
             s3_test,
             s3_sync,
-            intellij_yaml_diff
+            intellij_yaml_diff,
+            installer_report,
+            install_tool
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
