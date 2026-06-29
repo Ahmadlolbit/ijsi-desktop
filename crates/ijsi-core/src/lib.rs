@@ -14,6 +14,7 @@ pub mod fingerprint;
 pub mod git;
 pub mod ide;
 pub mod indexer;
+pub mod installer;
 pub mod intellij_yaml;
 pub mod jobqueue;
 pub mod logs;
