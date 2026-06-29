@@ -101,6 +101,20 @@ export interface LogFile {
   size: number;
 }
 
+export interface Readiness {
+  ready: boolean;
+  problems: string[];
+  client: string | null;
+  target: string;
+  publicBaseUrl: string | null;
+  needsUpload: boolean;
+}
+
+export interface SetupReport {
+  prefixWarning: boolean;
+  publicBaseUrl: string | null;
+}
+
 export const ipc = {
   appInfo: () => invoke<AppInfo>("app_info"),
   getConfig: () => invoke<Config>("get_config"),
@@ -114,4 +128,12 @@ export const ipc = {
   readLog: (path: string) => invoke<string>("read_log", { path }),
   onRefreshProgress: (cb: (ev: ProgressEvent) => void) =>
     listen<ProgressEvent>("refresh:progress", (e) => cb(e.payload)),
+  s3Status: () => invoke<Readiness>("s3_status"),
+  s3Login: (endpoint: string, access: string, secret: string) =>
+    invoke<void>("s3_login", { endpoint, access, secret }),
+  s3Setup: () => invoke<SetupReport>("s3_setup"),
+  s3Test: () => invoke<string>("s3_test"),
+  s3Sync: () => invoke<void>("s3_sync"),
+  onUploadProgress: (cb: (line: string) => void) =>
+    listen<string>("upload:progress", (e) => cb(e.payload)),
 };
