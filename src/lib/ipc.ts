@@ -1,6 +1,7 @@
 // Typed wrappers over the Tauri commands exposed by src-tauri (which call into ijsi-core).
 // Field names mirror the Rust serde camelCase output.
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 export interface AppInfo {
   name: string;
@@ -76,6 +77,30 @@ export interface Config {
   publicBaseUrl: string;
 }
 
+export interface RefreshSummary {
+  total: number;
+  indexed: number;
+  upToDate: number;
+  skipped: number;
+  failed: number;
+}
+
+export interface ProgressEvent {
+  repoId: string;
+  status: RepoStatus;
+  line: string | null;
+  message: string | null;
+  done: boolean;
+  logPath: string | null;
+}
+
+export interface LogFile {
+  name: string;
+  path: string;
+  modifiedSecs: number;
+  size: number;
+}
+
 export const ipc = {
   appInfo: () => invoke<AppInfo>("app_info"),
   getConfig: () => invoke<Config>("get_config"),
@@ -83,4 +108,10 @@ export const ipc = {
   scanRepos: () => invoke<Repo[]>("scan_repos"),
   runDoctor: () => invoke<Doctor>("run_doctor"),
   detectIdes: () => invoke<Ide[]>("detect_ides"),
+  refresh: (force: boolean, only?: string[]) =>
+    invoke<RefreshSummary>("refresh", { force, only: only ?? null }),
+  listLogs: () => invoke<LogFile[]>("list_logs"),
+  readLog: (path: string) => invoke<string>("read_log", { path }),
+  onRefreshProgress: (cb: (ev: ProgressEvent) => void) =>
+    listen<ProgressEvent>("refresh:progress", (e) => cb(e.payload)),
 };
