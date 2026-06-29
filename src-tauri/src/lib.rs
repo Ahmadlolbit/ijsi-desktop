@@ -6,6 +6,7 @@
 use serde::Serialize;
 use tauri::Emitter;
 
+use ijsi_core::upload::{self, Readiness, SetupReport};
 use ijsi_core::{
     doctor, ide, logs, status, Config, Doctor, Ide, RefreshOptions, RefreshSummary, Repo,
 };
@@ -67,18 +68,70 @@ async fn refresh(
     app: tauri::AppHandle,
     force: bool,
     only: Option<Vec<String>>,
+    no_upload: Option<bool>,
 ) -> std::result::Result<RefreshSummary, String> {
     let config = Config::load().map_err(|e| e.to_string())?;
     let opts = RefreshOptions {
         force,
         only,
-        // Upload arrives in M3; index locally for now.
-        no_upload: true,
+        no_upload: no_upload.unwrap_or(false),
     };
     tauri::async_runtime::spawn_blocking(move || {
         ijsi_core::run_refresh(&config, &opts, move |ev| {
             let _ = app.emit("refresh:progress", ev);
         })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+/// MinIO readiness for the settings checklist.
+#[tauri::command]
+fn s3_status() -> std::result::Result<Readiness, String> {
+    let config = Config::load().map_err(|e| e.to_string())?;
+    Ok(upload::readiness(&config))
+}
+
+/// Store MinIO credentials in the client's alias store and persist the endpoint.
+#[tauri::command]
+fn s3_login(
+    endpoint: String,
+    access: String,
+    secret: String,
+) -> std::result::Result<(), String> {
+    let mut config = Config::load().map_err(|e| e.to_string())?;
+    upload::set_alias(&config, &endpoint, &access, &secret).map_err(|e| e.to_string())?;
+    config.s3_endpoint = endpoint;
+    config.save().map_err(|e| e.to_string())
+}
+
+/// Create the bucket and grant public download.
+#[tauri::command]
+fn s3_setup() -> std::result::Result<SetupReport, String> {
+    let config = Config::load().map_err(|e| e.to_string())?;
+    upload::setup(&config).map_err(|e| e.to_string())
+}
+
+/// Test the MinIO connection (lists the alias).
+#[tauri::command]
+fn s3_test() -> std::result::Result<String, String> {
+    let config = Config::load().map_err(|e| e.to_string())?;
+    upload::test_connection(&config).map_err(|e| e.to_string())
+}
+
+/// Re-upload the local indexes now, streaming `mc mirror` output on `upload:progress`.
+#[tauri::command]
+async fn s3_sync(app: tauri::AppHandle) -> std::result::Result<(), String> {
+    let config = Config::load().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let res = upload::publish(&config, |line| {
+            let _ = app.emit("upload:progress", line.to_string());
+        });
+        if res.is_ok() {
+            let _ = std::fs::remove_file(config.needs_upload_marker());
+        }
+        res
     })
     .await
     .map_err(|e| e.to_string())?
@@ -112,7 +165,12 @@ pub fn run() {
             detect_ides,
             refresh,
             list_logs,
-            read_log
+            read_log,
+            s3_status,
+            s3_login,
+            s3_setup,
+            s3_test,
+            s3_sync
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
