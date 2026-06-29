@@ -3,6 +3,9 @@
 //! This layer is intentionally thin: `#[tauri::command]` wrappers call into `ijsi-core`. Mutating
 //! commands (refresh, s3, ...) and event streaming land as the engine grows per `docs/PLAN.md`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
 use serde::Serialize;
 use tauri::Emitter;
 
@@ -12,6 +15,9 @@ use ijsi_core::upload::{self, Readiness, SetupReport};
 use ijsi_core::{
     doctor, ide, logs, status, Config, Doctor, Ide, RefreshOptions, RefreshSummary, Repo,
 };
+
+/// Shared flag letting `cancel_refresh` stop an in-flight `refresh`.
+struct CancelFlag(Arc<AtomicBool>);
 
 #[derive(Serialize)]
 struct AppInfo {
@@ -68,6 +74,7 @@ fn detect_ides() -> std::result::Result<Vec<Ide>, String> {
 #[tauri::command]
 async fn refresh(
     app: tauri::AppHandle,
+    state: tauri::State<'_, CancelFlag>,
     force: bool,
     only: Option<Vec<String>>,
     no_upload: Option<bool>,
@@ -78,14 +85,22 @@ async fn refresh(
         only,
         no_upload: no_upload.unwrap_or(false),
     };
+    let cancel = state.0.clone();
+    cancel.store(false, Ordering::Relaxed);
     tauri::async_runtime::spawn_blocking(move || {
-        ijsi_core::run_refresh(&config, &opts, move |ev| {
+        ijsi_core::run_refresh(&config, &opts, &cancel, move |ev| {
             let _ = app.emit("refresh:progress", ev);
         })
     })
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
+}
+
+/// Request cancellation of an in-flight refresh.
+#[tauri::command]
+fn cancel_refresh(state: tauri::State<'_, CancelFlag>) {
+    state.0.store(true, Ordering::Relaxed);
 }
 
 /// MinIO readiness for the settings checklist.
@@ -224,8 +239,10 @@ fn intellij_yaml_diff(repo_path: String) -> std::result::Result<YamlDiff, String
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .manage(CancelFlag(Arc::new(AtomicBool::new(false))))
         .invoke_handler(tauri::generate_handler![
             app_info,
+            cancel_refresh,
             get_config,
             set_config,
             scan_repos,

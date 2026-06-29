@@ -148,6 +148,7 @@ export const ipc = {
   detectIdes: () => invoke<Ide[]>("detect_ides"),
   refresh: (force: boolean, only?: string[]) =>
     invoke<RefreshSummary>("refresh", { force, only: only ?? null }),
+  cancelRefresh: () => invoke<void>("cancel_refresh"),
   listLogs: () => invoke<LogFile[]>("list_logs"),
   readLog: (path: string) => invoke<string>("read_log", { path }),
   onRefreshProgress: (cb: (ev: ProgressEvent) => void) =>
