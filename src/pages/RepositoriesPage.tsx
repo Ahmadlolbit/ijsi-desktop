@@ -121,6 +121,9 @@ export function RepositoriesPage() {
           <Button variant="primary" onClick={() => void startRefresh(true)} disabled={refreshing}>
             Force re-index
           </Button>
+          {refreshing && (
+            <Button onClick={() => void ipc.cancelRefresh()}>Cancel</Button>
+          )}
         </div>
       </header>
 

@@ -13,6 +13,7 @@ use std::collections::VecDeque;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -89,10 +90,12 @@ fn match_only(path: &Path, only: &[String]) -> bool {
         .any(|n| !n.is_empty() && (base == *n || base.contains(n.as_str())))
 }
 
-/// Run a refresh over all eligible repos with bounded concurrency.
+/// Run a refresh over all eligible repos with bounded concurrency. `cancel` lets a caller stop the
+/// run: queued repos are not started and a running repo stops at its next phase boundary.
 pub fn run_refresh(
     config: &Config,
     opts: &RefreshOptions,
+    cancel: &AtomicBool,
     on_event: impl Fn(ProgressEvent) + Sync,
 ) -> Result<RefreshSummary> {
     fs::create_dir_all(config.state_dir()).ok();
@@ -119,12 +122,15 @@ pub fn run_refresh(
             let queue = Arc::clone(&queue);
             let summary = Arc::clone(&summary);
             s.spawn(move || loop {
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
                 let path = {
                     let mut q = queue.lock().unwrap();
                     q.pop_front()
                 };
                 let Some(path) = path else { break };
-                let outcome = run_one(config, &path, ides_ref, opts, on_event_ref);
+                let outcome = run_one(config, &path, ides_ref, opts, cancel, on_event_ref);
                 summary.lock().unwrap().record(outcome);
             });
         }
@@ -134,8 +140,12 @@ pub fn run_refresh(
         .map(|m| m.into_inner().unwrap())
         .unwrap_or_default();
 
-    // After all repos: upload once (PARITY 11) when not suppressed and there is anything pending.
-    if !opts.no_upload && (summary.indexed > 0 || config.needs_upload_marker().exists()) {
+    // After all repos: upload once (PARITY 11) when not suppressed, not cancelled, and something is
+    // pending.
+    if !opts.no_upload
+        && !cancel.load(Ordering::Relaxed)
+        && (summary.indexed > 0 || config.needs_upload_marker().exists())
+    {
         run_upload(config, &on_event, &mut summary);
     }
 
@@ -213,10 +223,12 @@ fn run_one(
     path: &Path,
     ides: &[Ide],
     opts: &RefreshOptions,
+    cancel: &AtomicBool,
     on_event: &(dyn Fn(ProgressEvent) + Sync),
 ) -> Outcome {
     let repo_id = scan::repo_id(path);
     let ecosystem = Ecosystem::detect(path);
+    let cancelled = || cancel.load(Ordering::Relaxed);
 
     let emit = |status: RepoStatus, message: Option<String>| {
         on_event(ProgressEvent {
@@ -238,6 +250,11 @@ fn run_one(
             log_path,
         });
     };
+
+    if cancelled() {
+        terminal(RepoStatus::Skipped, "cancelled", None);
+        return Outcome::Skipped;
+    }
 
     // 1) fetch
     emit(RepoStatus::Updating, None);
@@ -315,6 +332,11 @@ fn run_one(
             terminal(RepoStatus::Failed, "dependency install failed (see log)", Some(log_path_str));
             return Outcome::Failed;
         }
+    }
+
+    if cancelled() {
+        terminal(RepoStatus::Skipped, "cancelled", None);
+        return Outcome::Skipped;
     }
 
     // 7) index
@@ -401,7 +423,8 @@ mod tests {
         let mut c = Config::defaults().unwrap();
         c.repos_dir = d.path().join("none").to_string_lossy().into_owned();
         c.cache_dir = d.path().join("cache").to_string_lossy().into_owned();
-        let summary = run_refresh(&c, &RefreshOptions::default(), |_| {}).unwrap();
+        let cancel = AtomicBool::new(false);
+        let summary = run_refresh(&c, &RefreshOptions::default(), &cancel, |_| {}).unwrap();
         assert_eq!(summary.total, 0);
     }
 }

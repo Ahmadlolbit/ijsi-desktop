@@ -116,7 +116,9 @@ fn cmd_refresh(args: &[String]) {
     let config = load();
     println!("Refreshing repositories under {} ...\n", config.repos_dir);
 
-    let result = run_refresh(&config, &opts, |ev| {
+    // The CLI does not wire interactive cancellation; Ctrl-C terminates the process.
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let result = run_refresh(&config, &opts, &cancel, |ev| {
         if ev.done {
             println!(
                 "  {:<11} {}{}",
