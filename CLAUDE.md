@@ -27,7 +27,9 @@ This port deliberately goes beyond the original brief (decided with the owner, A
    -> merge. `main` stays releasable.
 3. **Every PR uses `.github/pull_request_template.md`** with a meaningful title and body.
 4. **No emojis** anywhere: commits, PRs, code, comments, docs.
-5. Commit messages end with the `Co-Authored-By: Claude` trailer.
+5. **No AI attribution.** Commits and PRs are authored as the owner (Ahmad) only. Never add a
+   `Co-Authored-By: Claude` trailer, a "Generated with Claude Code" line, or any AI credit to
+   commit messages or PR bodies. Use the owner's git identity and nothing else.
 6. **Update `docs/PROGRESS.md`** whenever you finish or advance a milestone.
 7. If you need the user to install something, **tell them** (do not silently assume).
 8. The GitHub repo is already initialized (private, under `Ahmadlolbit`). Never re-init.
