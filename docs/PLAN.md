@@ -9,8 +9,9 @@ Milestones build on each other. Each milestone is delivered as one or more small
 - [x] Decisions locked (stack, repo name, license, scope). See memory + PROGRESS.
 - [x] Repo initialized on GitHub (private, MIT) under Ahmadlolbit; reference oracle vendored.
 - [x] Planning docs: CLAUDE.md, PARITY.md, ARCHITECTURE.md, PLAN.md, PROGRESS.md, PR template.
-- [ ] Scaffold the Cargo workspace + Tauri app + React/Tailwind/shadcn frontend that builds and
-      runs an empty window (`pnpm tauri dev`). CI optional.
+- [x] Scaffold the Cargo workspace (`ijsi-core` + `ijsi-cli` + `src-tauri`) + React/Tailwind
+      frontend. Frontend builds (`pnpm build`); core/CLI build and unit tests pass; the UI calls
+      a real `app_info` engine command over the Tauri bridge. shadcn/ui components land in M1.
 
 ## M1 — Read-only fleet view (no mutations)
 
