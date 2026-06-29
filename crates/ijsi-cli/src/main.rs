@@ -4,7 +4,9 @@
 //! corresponding engine milestones. Keeping a CLI over the same engine makes the ported behaviour
 //! scriptable and testable against the bash oracle.
 
-use ijsi_core::{doctor, run_refresh, status, upload, Config, RefreshOptions, RepoStatus};
+use ijsi_core::{
+    doctor, maintenance, run_refresh, status, upload, Config, RefreshOptions, RepoStatus,
+};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -15,6 +17,9 @@ fn main() {
         Some("list") => cmd_list(),
         Some("refresh") => cmd_refresh(&args[1..]),
         Some("s3") => cmd_s3(&args[1..]),
+        Some("reset-state") => cmd_reset_state(&args[1..]),
+        Some("prune-logs") => cmd_prune_logs(args.get(1).map(String::as_str)),
+        Some("clear-cache") => cmd_clear_cache(),
         Some("check") | Some("doctor") => cmd_check(),
         Some("config") => cmd_config(args.get(1).map(String::as_str)),
         Some("help") | Some("--help") | Some("-h") | None => print_usage(),
@@ -256,6 +261,65 @@ fn cmd_s3_login(mut config: Config) {
     }
 }
 
+fn cmd_reset_state(args: &[String]) {
+    let config = load();
+    match args.first() {
+        None => {
+            let n = maintenance::reset_all_state(&config).unwrap_or(0);
+            println!("State reset ({n} repos). Next refresh re-checks all repos.");
+        }
+        Some(name) => {
+            let dir = std::path::Path::new(&config.repos_dir);
+            let paths = ijsi_core::scan::discover_repo_paths(dir).unwrap_or_default();
+            let found = paths.into_iter().find(|p| {
+                let base = p
+                    .file_name()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                base == *name || base.contains(name.as_str())
+            });
+            match found {
+                Some(p) => {
+                    let id = ijsi_core::scan::repo_id(&p);
+                    let _ = maintenance::reset_repo_state(&config, &id);
+                    println!("State reset for {} (next refresh re-indexes it).", p.display());
+                }
+                None => {
+                    eprintln!("No matching repo for: {name}");
+                    std::process::exit(1);
+                }
+            }
+        }
+    }
+}
+
+fn cmd_prune_logs(arg: Option<&str>) {
+    let keep: usize = match arg {
+        Some(s) => match s.parse() {
+            Ok(n) => n,
+            Err(_) => {
+                eprintln!("prune-logs: keep must be a non-negative integer");
+                std::process::exit(1);
+            }
+        },
+        None => 100,
+    };
+    let config = load();
+    let removed = maintenance::prune_logs(&config, keep).unwrap_or(0);
+    println!("Pruned {removed} old log file(s); kept newest {keep}.");
+}
+
+fn cmd_clear_cache() {
+    let config = load();
+    match maintenance::clear_cache(&config) {
+        Ok(()) => println!("Cache cleared: {}", config.cache_dir),
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    }
+}
+
 fn cmd_check() {
     let config = load();
     let d = doctor::run(&config);
@@ -351,6 +415,9 @@ fn print_usage() {
            --only a,b,...   only repos matching these names\n                       \
            --no-upload      index locally (upload arrives in M3)\n  \
          ijsi s3 [sub]        MinIO: status | login | setup | test | sync\n  \
+         ijsi reset-state [name]  Forget fingerprints (all, or one repo)\n  \
+         ijsi prune-logs [keep]   Delete old logs, keep newest <keep> (default 100)\n  \
+         ijsi clear-cache     Remove the whole cache directory\n  \
          ijsi check | doctor  Tools, IDEs, repos, and MinIO readiness\n  \
          ijsi config [show|path]  Show resolved config or its file path\n  \
          ijsi version         Print version\n  \

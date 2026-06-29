@@ -56,6 +56,21 @@ export function SettingsPage() {
     }
   }
 
+  const [maintNote, setMaintNote] = useState<string | null>(null);
+  const [maintBusy, setMaintBusy] = useState(false);
+
+  async function runMaint(fn: () => Promise<string>) {
+    setMaintBusy(true);
+    setMaintNote(null);
+    try {
+      setMaintNote(await fn());
+    } catch (e) {
+      setMaintNote(`Error: ${e}`);
+    } finally {
+      setMaintBusy(false);
+    }
+  }
+
   return (
     <div className="flex h-full flex-col">
       <header className="flex items-center justify-between border-b border-zinc-800 px-8 py-5">
@@ -117,6 +132,42 @@ export function SettingsPage() {
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div className="border-t border-zinc-800 pt-5">
+              <div className="mb-2 text-sm font-medium text-zinc-300">Maintenance</div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  disabled={maintBusy}
+                  onClick={() =>
+                    void runMaint(
+                      async () => `Forgot ${await ipc.resetState()} repo state file(s).`,
+                    )
+                  }
+                >
+                  Forget all index state
+                </Button>
+                <Button
+                  disabled={maintBusy}
+                  onClick={() =>
+                    void runMaint(async () => `Pruned ${await ipc.pruneLogs(100)} old log(s).`)
+                  }
+                >
+                  Prune logs (keep 100)
+                </Button>
+                <Button
+                  disabled={maintBusy}
+                  onClick={() =>
+                    void runMaint(async () => {
+                      await ipc.clearCache();
+                      return "Cache cleared.";
+                    })
+                  }
+                >
+                  Clear cache
+                </Button>
+              </div>
+              {maintNote && <div className="mt-2 text-xs text-zinc-400">{maintNote}</div>}
             </div>
           </div>
         )}
