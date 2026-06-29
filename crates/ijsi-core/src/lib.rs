@@ -10,12 +10,14 @@ pub mod ecosystem;
 pub mod error;
 pub mod fingerprint;
 pub mod git;
+pub mod ide;
 pub mod model;
 pub mod scan;
 
 pub use config::{Config, PartialConfig, YamlVcs};
 pub use ecosystem::Ecosystem;
 pub use error::{CoreError, Result};
+pub use ide::Ide;
 pub use model::{Repo, RepoStatus};
 pub use scan::{discover_repo_paths, is_repo, repo_id, scan};
 
