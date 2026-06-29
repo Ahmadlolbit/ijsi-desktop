@@ -1,0 +1,4 @@
+# pnpm settings (pnpm 11 moved these out of package.json's "pnpm" field).
+# Allow esbuild (pulled in by Vite) to run its install script so its native binary is set up.
+allowBuilds:
+  esbuild: true
