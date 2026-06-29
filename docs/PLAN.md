@@ -1,0 +1,83 @@
+# PLAN.md — ijsi-desktop roadmap
+
+Milestones build on each other. Each milestone is delivered as one or more small PRs into
+`main` (see CLAUDE.md golden rules). Keep `PROGRESS.md` current. Parity references point at
+`PARITY.md` sections.
+
+## M0 — Foundation (in progress)
+
+- [x] Decisions locked (stack, repo name, license, scope). See memory + PROGRESS.
+- [x] Repo initialized on GitHub (private, MIT) under Ahmadlolbit; reference oracle vendored.
+- [x] Planning docs: CLAUDE.md, PARITY.md, ARCHITECTURE.md, PLAN.md, PROGRESS.md, PR template.
+- [ ] Scaffold the Cargo workspace + Tauri app + React/Tailwind/shadcn frontend that builds and
+      runs an empty window (`pnpm tauri dev`). CI optional.
+
+## M1 — Read-only fleet view (no mutations)
+
+Goal: open the app, see every repo with correct at-a-glance status, change settings.
+
+- `config.rs` (PARITY 1) + Settings page bound to all keys; config file written for coexistence.
+- `ide.rs` IDE detection across OSes (PARITY 2); show detected IDE(s) in Health.
+- `ecosystem.rs` project-type detection (PARITY 4, detection only).
+- `scan.rs` repo discovery + `repo_id` (PARITY 3).
+- `git.rs` default branch + read-only head short SHA (PARITY 5, no mutation).
+- `fingerprint.rs` (PARITY 6) computed on scan so rows show UpToDate / NeedsIndex immediately.
+- `doctor.rs` (PARITY 14) + Health page.
+- Repositories page: list, status chips, search/filter, multi-select (read-only).
+- **Tests:** fingerprint (a)(b)(c)(d); scan against a fixture REPOS_DIR; config precedence.
+
+## M2 — Indexing pipeline
+
+Goal: actually index repos with live progress, in parallel, cancellable.
+
+- `proc.rs` low-priority streaming subprocess (PARITY 13).
+- `deps` install per ecosystem (PARITY 4).
+- `indexer.rs` shared-indexes CLI invocation + log capture (PARITY 12).
+- `git.rs` fetch + ff-only update (PARITY 5) with the non-destructive guarantees.
+- `jobqueue.rs` bounded-concurrency pipeline (PARITY 11); cancel one/all.
+- Per-row progress bars + phase labels; Logs page + per-repo log viewer.
+- **Tests:** ff-only skips on dirty/diverged; pipeline result codes; log files created.
+
+## M3 — Upload (MinIO / S3)
+
+- `upload.rs` preflight/publish/setup/login/test (PARITY 10) — probe `mc` and `mcli`.
+- MinIO page: endpoint/bucket/prefix/url fields, login (keychain + client alias), test, setup
+  (bucket + public grant), re-upload now, live readiness checklist.
+- `.needs_upload` retry semantics; index-without-upload path.
+- **Tests:** preflight blocks correctly; public-base-url derivation; target construction.
+
+## M4 — intellij.yaml PR flow
+
+- `intellij_yaml.rs` extract + merge + unignore (PARITY 7, 8) — merge is a fixed point.
+- `pr.rs` worktree PR flow (PARITY 9), idempotent; VCS modes off/leave/pr.
+- DiffView: `origin/<branch>:intellij.yaml` vs generated, shown before push; clickable PR URL.
+- **Tests:** merge idempotency; PR flow opens no 2nd PR on identical content; pushes nothing
+  when unchanged.
+
+## M5 — Installer + onboarding
+
+- `installer.rs`: detect missing deps; install via brew/winget/apt/dnf/pacman/zypper; re-check.
+- Onboarding flow on first run / when Health shows gaps; per-dependency install buttons.
+- No JetBrains IDE -> open the JetBrains Toolbox website (no IDE auto-install).
+- **Tests:** package-manager selection per OS (mockable); MinIO client name resolution.
+
+## M6 — Polish
+
+- Desktop notifications on completion/failure; system tray.
+- Secure secret storage end to end (keychain), no plaintext.
+- Theming (dark/light), adaptive small-window layout, empty/error states, keyboard nav.
+- Performance: scan + fingerprint on a background pool; responsive UI under load.
+
+## M7 — Packaging & release
+
+- Bundles: macOS `.dmg`/`.app`, Windows `.msi`/NSIS, Linux AppImage + `.deb`/`.rpm` (and the
+  CLI binary). Code-signing where available. Auto-update via Tauri updater (optional).
+- CI: build + test matrix (Linux/macOS/Windows); release workflow.
+- User docs / quick start.
+
+## Testing strategy (cross-cutting)
+
+- The `ijsi-core` engine is unit/integration tested with fixtures; the **CLI is the oracle
+  harness** — reproduce the Bash integration test (sandbox with stubbed `git` remote, dep
+  manager, indexer CLI, `gh`) as Rust tests. UI smoke: app loads, repo list populates from a
+  fixture REPOS_DIR. The Bash `reference/ijsi` remains the behavioural oracle.
