@@ -4,7 +4,7 @@
 //! corresponding engine milestones. Keeping a CLI over the same engine makes the ported behaviour
 //! scriptable and testable against the bash oracle.
 
-use ijsi_core::{doctor, status, Config, RepoStatus};
+use ijsi_core::{doctor, run_refresh, status, Config, RefreshOptions, RepoStatus};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -13,6 +13,7 @@ fn main() {
             println!("ijsi {} ({})", env!("CARGO_PKG_VERSION"), ijsi_core::engine_info());
         }
         Some("list") => cmd_list(),
+        Some("refresh") => cmd_refresh(&args[1..]),
         Some("check") | Some("doctor") => cmd_check(),
         Some("config") => cmd_config(args.get(1).map(String::as_str)),
         Some("help") | Some("--help") | Some("-h") | None => print_usage(),
@@ -77,6 +78,80 @@ fn cmd_list() {
         if let Some(msg) = r.message {
             println!("    {msg}");
         }
+    }
+}
+
+fn cmd_refresh(args: &[String]) {
+    let mut opts = RefreshOptions::default();
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "-f" || a == "--force" {
+            opts.force = true;
+        } else if a == "--no-upload" {
+            opts.no_upload = true;
+        } else if a == "--only" {
+            i += 1;
+            if let Some(v) = args.get(i) {
+                opts.only = Some(parse_only(v));
+            }
+        } else if let Some(v) = a.strip_prefix("--only=") {
+            opts.only = Some(parse_only(v));
+        } else if a == "-h" || a == "--help" {
+            println!("usage: ijsi refresh [--force] [--only a,b,...] [--no-upload]");
+            return;
+        } else {
+            eprintln!("refresh: unknown argument: {a}");
+            std::process::exit(1);
+        }
+        i += 1;
+    }
+
+    let config = load();
+    println!("Refreshing repositories under {} ...\n", config.repos_dir);
+
+    let result = run_refresh(&config, &opts, |ev| {
+        if ev.done {
+            println!(
+                "  {:<11} {}{}",
+                status_label(ev.status),
+                short_id(&ev.repo_id),
+                ev.message.map(|m| format!("  - {m}")).unwrap_or_default()
+            );
+        }
+    });
+
+    match result {
+        Ok(s) => {
+            println!(
+                "\nSummary: indexed={} up-to-date={} skipped={} failed={} (of {})",
+                s.indexed, s.up_to_date, s.skipped, s.failed, s.total
+            );
+            if s.failed > 0 {
+                std::process::exit(1);
+            }
+        }
+        Err(e) => {
+            eprintln!("refresh error: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn parse_only(csv: &str) -> Vec<String> {
+    csv.split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// Strip the trailing `-<8 hex>` from a repo id for friendlier display.
+fn short_id(repo_id: &str) -> String {
+    match repo_id.rsplit_once('-') {
+        Some((name, hash)) if hash.len() == 8 && hash.chars().all(|c| c.is_ascii_hexdigit()) => {
+            name.to_string()
+        }
+        _ => repo_id.to_string(),
     }
 }
 
@@ -170,11 +245,15 @@ fn print_usage() {
         "ijsi {} - headless engine CLI for ijsi-desktop\n\n\
          USAGE\n  \
          ijsi list            List discovered repos with computed status\n  \
+         ijsi refresh [opts]  Update + index changed repos\n                       \
+           --force, -f      re-index everything\n                       \
+           --only a,b,...   only repos matching these names\n                       \
+           --no-upload      index locally (upload arrives in M3)\n  \
          ijsi check | doctor  Tools, IDEs, repos, and MinIO readiness\n  \
          ijsi config [show|path]  Show resolved config or its file path\n  \
          ijsi version         Print version\n  \
          ijsi help            This help\n\n\
-         Mutating commands (refresh, s3) arrive with later milestones.",
+         Upload (s3) and the intellij.yaml PR flow arrive with later milestones.",
         env!("CARGO_PKG_VERSION")
     );
 }
