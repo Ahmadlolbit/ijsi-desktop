@@ -5,11 +5,16 @@ Newest session on top. Status of milestones is tracked in `PLAN.md`.
 
 ## Current status
 
-- Milestone: **M1 (read-only fleet view)** — complete pending the frontend PR merge.
+- Milestone: **M2 (indexing pipeline)** — complete pending the GUI PR merge.
 - Repo: https://github.com/Ahmadlolbit/ijsi-desktop (private, MIT, owner Ahmadlolbit).
-- Next concrete step: begin **M2 (indexing pipeline)** — `proc.rs` (low-priority streaming
-  subprocess), per-ecosystem dependency install, `indexer.rs`, mutating git fast-forward, the
-  bounded-concurrency `jobqueue`, live per-repo progress, and the Logs page.
+- Next concrete step: begin **M3 (upload)** — `upload.rs` (MinIO preflight/publish/setup/login/test,
+  probing `mc`/`mcli`), the MinIO page with the readiness checklist, the `.needs_upload` retry, and
+  the index-without-upload path. Then M4 (intellij.yaml extract/merge + worktree PR + diff preview).
+
+## Important conventions (do not regress)
+
+- **No AI attribution** on commits or PRs - authored as Ahmad only, never a Co-Authored-By:
+  Claude trailer or "Generated with" line. (Set 2026-06-29; see CLAUDE.md golden rule 5.)
 
 ## Build / run commands (verified on the owner's machine)
 
@@ -75,5 +80,18 @@ Built the read-only fleet view end to end, as a series of small PRs into main:
 - Frontend: IPC layer + UI primitives + Repositories, Health, and Settings pages wired to the
   commands; `pnpm build` passes.
 
-Next: M2 (indexing pipeline). The engine modules `proc`, `deps`, `indexer`, mutating `git`
-fast-forward, and `jobqueue` come first, then live progress UI and the Logs page.
+### Session 1 (continued) — 2026-06-29 — M2 complete
+
+Built the indexing pipeline end to end (PRs #11-#14):
+
+- Engine: `proc` (low-priority merged streaming subprocess via os_pipe), `deps` (per-ecosystem
+  install; PHP exact), `indexer` (shared-indexes CLI invocation + per-run log path), mutating
+  `git` fetch + non-destructive fast-forward, and the bounded-concurrency `jobqueue` running the
+  full per-repo pipeline with live `ProgressEvent`s. `logs` listing/reading. 49 engine tests pass.
+- CLI: `ijsi refresh [--force] [--only] [--no-upload]`. Verified live against temp repos.
+- GUI: Tauri streaming `refresh` + `list_logs`/`read_log`; Repositories page Refresh/Force/Index-
+  selected with live per-row status; new Logs page. `pnpm build` passes.
+- Owner instruction (2026-06-29): no AI attribution on commits/PRs from PR #10 onward.
+
+Next: M3 (upload). `upload.rs` for MinIO preflight/publish/setup, the MinIO page, and the
+`.needs_upload` retry; then M4 (intellij.yaml extract/merge + worktree PR).
