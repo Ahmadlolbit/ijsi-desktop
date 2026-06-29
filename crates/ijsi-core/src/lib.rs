@@ -18,6 +18,7 @@ pub mod intellij_yaml;
 pub mod jobqueue;
 pub mod logs;
 pub mod model;
+pub mod pr;
 pub mod proc;
 pub mod scan;
 pub mod status;
