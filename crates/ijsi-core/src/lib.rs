@@ -6,6 +6,7 @@
 //! milestone per `docs/PLAN.md`.
 
 pub mod config;
+pub mod deps;
 pub mod doctor;
 pub mod ecosystem;
 pub mod error;
@@ -13,6 +14,7 @@ pub mod fingerprint;
 pub mod git;
 pub mod ide;
 pub mod model;
+pub mod proc;
 pub mod scan;
 pub mod status;
 pub mod tools;
