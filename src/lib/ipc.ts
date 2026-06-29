@@ -2,6 +2,7 @@
 // Field names mirror the Rust serde camelCase output.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 
 export interface AppInfo {
   name: string;
@@ -115,6 +116,12 @@ export interface SetupReport {
   publicBaseUrl: string | null;
 }
 
+export interface YamlDiff {
+  branch: string;
+  current: string | null;
+  generated: string | null;
+}
+
 export const ipc = {
   appInfo: () => invoke<AppInfo>("app_info"),
   getConfig: () => invoke<Config>("get_config"),
@@ -136,4 +143,7 @@ export const ipc = {
   s3Sync: () => invoke<void>("s3_sync"),
   onUploadProgress: (cb: (line: string) => void) =>
     listen<string>("upload:progress", (e) => cb(e.payload)),
+  intellijYamlDiff: (repoPath: string) =>
+    invoke<YamlDiff>("intellij_yaml_diff", { repoPath }),
+  openUrl: (url: string) => openUrl(url),
 };

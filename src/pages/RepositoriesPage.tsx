@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { ipc, type Repo, type RefreshSummary } from "@/lib/ipc";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/Button";
+import { DiffModal } from "@/components/DiffModal";
+import { MessageWithLinks } from "@/components/MessageWithLinks";
 
 const ECOSYSTEM_LABELS: Record<string, string> = {
   php: "PHP",
@@ -26,6 +28,7 @@ export function RepositoriesPage() {
   const [summary, setSummary] = useState<RefreshSummary | null>(null);
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [diffRepo, setDiffRepo] = useState<Repo | null>(null);
 
   async function load() {
     setLoading(true);
@@ -193,11 +196,21 @@ export function RepositoriesPage() {
                     />
                   </td>
                   <td className="px-3 py-2.5">
-                    <div className="font-medium text-zinc-100">{r.name}</div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-zinc-100">{r.name}</span>
+                      <button
+                        onClick={() => setDiffRepo(r)}
+                        className="text-xs text-zinc-500 hover:text-zinc-300"
+                        title="Preview the intellij.yaml diff"
+                      >
+                        diff
+                      </button>
+                    </div>
                     {r.message && (
-                      <div className="truncate text-xs text-zinc-500" title={r.message}>
-                        {r.message}
-                      </div>
+                      <MessageWithLinks
+                        text={r.message}
+                        className="block text-xs text-zinc-500"
+                      />
                     )}
                   </td>
                   <td className="px-3 py-2.5 font-mono text-xs text-zinc-400">
@@ -214,6 +227,14 @@ export function RepositoriesPage() {
           </table>
         )}
       </div>
+
+      {diffRepo && (
+        <DiffModal
+          name={diffRepo.name}
+          path={diffRepo.path}
+          onClose={() => setDiffRepo(null)}
+        />
+      )}
     </div>
   );
 }

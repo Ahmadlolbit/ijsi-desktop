@@ -152,6 +152,27 @@ fn read_log(path: String) -> std::result::Result<String, String> {
     logs::read(&config, &path).map_err(|e| e.to_string())
 }
 
+#[derive(Serialize)]
+struct YamlDiff {
+    branch: String,
+    current: Option<String>,
+    generated: Option<String>,
+}
+
+/// The committed (`origin/<branch>:intellij.yaml`) vs generated `intellij.yaml` for a repo, for the
+/// diff preview before a PR.
+#[tauri::command]
+fn intellij_yaml_diff(repo_path: String) -> std::result::Result<YamlDiff, String> {
+    let config = Config::load().map_err(|e| e.to_string())?;
+    let repo = std::path::Path::new(&repo_path);
+    let branch = ijsi_core::git::default_branch(&config, repo);
+    Ok(YamlDiff {
+        current: ijsi_core::pr::origin_yaml(repo, &branch),
+        generated: ijsi_core::pr::generated_yaml(repo),
+        branch,
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -170,7 +191,8 @@ pub fn run() {
             s3_login,
             s3_setup,
             s3_test,
-            s3_sync
+            s3_sync,
+            intellij_yaml_diff
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

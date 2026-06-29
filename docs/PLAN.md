@@ -62,7 +62,13 @@ to a live bucket is left for the owner to drive. Original goal text below.
 - `.needs_upload` retry semantics; index-without-upload path.
 - **Tests:** preflight blocks correctly; public-base-url derivation; target construction.
 
-## M4 — intellij.yaml PR flow
+## M4 — intellij.yaml PR flow — COMPLETE
+
+Delivered across PRs #18-#20: `intellij_yaml.rs` (extract + fixed-point merge + unignore), `pr.rs`
+(throwaway-worktree PR flow, idempotent; off/leave/pr modes), pipeline wiring (write+merge+land
+after index), a Tauri `intellij_yaml_diff` command, the DiffModal preview, and clickable PR links
+in repo status messages. 61 engine tests pass. The networked push/PR is exercised manually.
+
 
 - `intellij_yaml.rs` extract + merge + unignore (PARITY 7, 8) — merge is a fixed point.
 - `pr.rs` worktree PR flow (PARITY 9), idempotent; VCS modes off/leave/pr.

@@ -5,11 +5,13 @@ Newest session on top. Status of milestones is tracked in `PLAN.md`.
 
 ## Current status
 
-- Milestone: **M3 (upload)** — complete pending the MinIO-page PR merge.
+- Milestone: **M4 (intellij.yaml PR flow)** — complete pending the diff-UI PR merge.
 - Repo: https://github.com/Ahmadlolbit/ijsi-desktop (private, MIT, owner Ahmadlolbit).
-- Next concrete step: begin **M4 (intellij.yaml PR flow)** — `intellij_yaml.rs` (extract + merge +
-  unignore, PARITY 7/8, merge must be a fixed point), `pr.rs` (throwaway-worktree PR flow, PARITY
-  9, idempotent), the VCS modes (off/leave/pr), and a diff preview + clickable PR link in the UI.
+- Next concrete step: **M5 (polish)** — desktop notifications on completion/failure, system tray,
+  per-job cancellation (deferred from M2), maintenance actions (reset-state/prune-logs/clear-cache)
+  in Settings, theming/empty-error states, and broader tests. Then M6/M7 (packaging + CI + release).
+- All five milestone engines (config, scan, ide, git, fingerprint, deps, indexer, jobqueue, upload,
+  intellij_yaml, pr) are in place; the app does scan -> index -> upload -> intellij.yaml PR.
 - Note: the owner has a working MinIO (`ijsi` alias in `mcli`) with `jetbrains-index*` buckets; the
   native app's own config still needs its `s3Endpoint`/`s3Bucket` set (Settings or `s3 login`) to
   be upload-ready, since it does not read the bash tool's config file.
@@ -109,5 +111,16 @@ Built the MinIO upload path (PRs #15-#17):
 - GUI: Tauri s3 commands + refresh `noUpload`; MinIO page with the live readiness checklist,
   credentials/bucket forms, test/setup/re-upload actions. `pnpm build` passes.
 
-Next: M4 (intellij.yaml PR flow) - extract/merge (fixed point) + the throwaway-worktree PR, the
-VCS modes, and a diff preview with a clickable PR link.
+### Session 1 (continued) — 2026-06-29 — M4 complete
+
+Built the intellij.yaml PR flow (PRs #18-#20):
+
+- Engine `intellij_yaml`: extract (awk state machine) + merge (fixed point: merge(merge(x))==merge(x))
+  + unignore. `pr`: write_merged, the off/leave/pr modes, and the idempotent worktree PR flow
+  (no-op when current, reuse an OPEN PR, throwaway detached worktree at origin/<branch>, never touch
+  the user's checkout). Wired into the pipeline after indexing. 61 engine tests pass.
+- GUI: Tauri `intellij_yaml_diff`; the DiffModal (origin vs generated, per-line highlight); PR URLs
+  in repo status messages rendered as clickable links (opener plugin). `pnpm build` + Tauri build pass.
+
+Next: M5 (polish) - notifications, tray, cancellation, maintenance actions, theming; then M6/M7
+(packaging + CI + release).
