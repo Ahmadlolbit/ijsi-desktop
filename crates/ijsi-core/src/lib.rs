@@ -21,6 +21,7 @@ pub mod proc;
 pub mod scan;
 pub mod status;
 pub mod tools;
+pub mod upload;
 
 pub use config::{Config, PartialConfig, YamlVcs};
 pub use doctor::Doctor;
