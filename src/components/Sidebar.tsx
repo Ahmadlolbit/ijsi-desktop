@@ -1,12 +1,13 @@
 import { cn } from "@/lib/utils";
 
-export type PageKey = "repos" | "minio" | "logs" | "health" | "settings";
+export type PageKey = "repos" | "minio" | "logs" | "health" | "setup" | "settings";
 
 const NAV: { key: PageKey; label: string; hint: string }[] = [
   { key: "repos", label: "Repositories", hint: "fleet view" },
   { key: "minio", label: "MinIO", hint: "upload target" },
   { key: "logs", label: "Logs", hint: "run output" },
   { key: "health", label: "Health", hint: "doctor" },
+  { key: "setup", label: "Setup", hint: "dependencies" },
   { key: "settings", label: "Settings", hint: "config" },
 ];
 

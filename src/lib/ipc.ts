@@ -122,6 +122,23 @@ export interface YamlDiff {
   generated: string | null;
 }
 
+export interface ToolInstallStatus {
+  id: string;
+  label: string;
+  found: boolean;
+  path: string | null;
+  installable: boolean;
+  commandPreview: string | null;
+}
+
+export interface InstallerReport {
+  packageManager: string;
+  packageManagerLabel: string;
+  tools: ToolInstallStatus[];
+  hasJetbrainsIde: boolean;
+  toolboxUrl: string;
+}
+
 export const ipc = {
   appInfo: () => invoke<AppInfo>("app_info"),
   getConfig: () => invoke<Config>("get_config"),
@@ -146,4 +163,8 @@ export const ipc = {
   intellijYamlDiff: (repoPath: string) =>
     invoke<YamlDiff>("intellij_yaml_diff", { repoPath }),
   openUrl: (url: string) => openUrl(url),
+  installerReport: () => invoke<InstallerReport>("installer_report"),
+  installTool: (toolId: string) => invoke<void>("install_tool", { toolId }),
+  onInstallProgress: (cb: (line: string) => void) =>
+    listen<string>("install:progress", (e) => cb(e.payload)),
 };

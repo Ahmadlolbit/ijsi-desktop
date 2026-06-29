@@ -76,7 +76,13 @@ in repo status messages. 61 engine tests pass. The networked push/PR is exercise
 - **Tests:** merge idempotency; PR flow opens no 2nd PR on identical content; pushes nothing
   when unchanged.
 
-## M5 — Installer + onboarding
+## M5 — Installer + onboarding — COMPLETE
+
+Delivered across PRs #21-#22: `installer.rs` (OS package-manager detection; report of missing
+git/gh/composer/MinIO-client with a per-tool install command; streamed install elevated via
+pkexec/sudo on Linux), Tauri `installer_report`/`install_tool`, and the Setup page (per-dependency
+Install buttons + an "Open JetBrains Toolbox" prompt when no IDE is found). 64 engine tests pass.
+
 
 - `installer.rs`: detect missing deps; install via brew/winget/apt/dnf/pacman/zypper; re-check.
 - Onboarding flow on first run / when Health shows gaps; per-dependency install buttons.
