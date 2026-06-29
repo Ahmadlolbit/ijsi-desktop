@@ -4,7 +4,7 @@
 //! corresponding engine milestones. Keeping a CLI over the same engine makes the ported behaviour
 //! scriptable and testable against the bash oracle.
 
-use ijsi_core::{doctor, run_refresh, status, Config, RefreshOptions, RepoStatus};
+use ijsi_core::{doctor, run_refresh, status, upload, Config, RefreshOptions, RepoStatus};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -14,6 +14,7 @@ fn main() {
         }
         Some("list") => cmd_list(),
         Some("refresh") => cmd_refresh(&args[1..]),
+        Some("s3") => cmd_s3(&args[1..]),
         Some("check") | Some("doctor") => cmd_check(),
         Some("config") => cmd_config(args.get(1).map(String::as_str)),
         Some("help") | Some("--help") | Some("-h") | None => print_usage(),
@@ -155,6 +156,106 @@ fn short_id(repo_id: &str) -> String {
     }
 }
 
+fn cmd_s3(args: &[String]) {
+    let sub = args.first().map(String::as_str).unwrap_or("status");
+    let config = load();
+    match sub {
+        "status" | "" => {
+            let r = upload::readiness(&config);
+            println!("MinIO client:      {}", r.client.as_deref().unwrap_or("not found"));
+            println!("Alias:             {}", config.s3_alias);
+            println!("Endpoint:          {}", if config.s3_endpoint.is_empty() { "<unset>" } else { &config.s3_endpoint });
+            println!("Bucket:            {}", if config.s3_bucket.is_empty() { "<unset>" } else { &config.s3_bucket });
+            println!("Upload target:     {}", r.target);
+            println!("Public base URL:   {}", r.public_base_url.as_deref().unwrap_or("<unset>"));
+            println!("Readiness:         {}", if r.ready { "READY" } else { "NOT READY" });
+            for p in &r.problems {
+                println!("  - {p}");
+            }
+            if r.needs_upload {
+                println!("Pending upload:    YES (next refresh/sync retries)");
+            }
+        }
+        "test" => match upload::test_connection(&config) {
+            Ok(out) => {
+                print!("{out}");
+                println!("Connection OK.");
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        },
+        "setup" => match upload::setup(&config) {
+            Ok(rep) => {
+                if rep.prefix_warning {
+                    eprintln!("WARNING: no prefix set - the ENTIRE bucket is publicly downloadable and listable.");
+                }
+                println!(
+                    "Public download enabled. IDEs can fetch indexes from {}",
+                    rep.public_base_url.as_deref().unwrap_or("<unset>")
+                );
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        },
+        "login" => cmd_s3_login(config),
+        "sync" | "publish" => match upload::publish(&config, |l| println!("{l}")) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(config.needs_upload_marker());
+                println!("Upload complete.");
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        },
+        "-h" | "--help" => println!("usage: ijsi s3 [status|login|setup|test|sync]"),
+        other => {
+            eprintln!("s3: unknown subcommand: {other}");
+            eprintln!("usage: ijsi s3 [status|login|setup|test|sync]");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn cmd_s3_login(mut config: Config) {
+    use std::io::Write;
+    let mut endpoint = String::new();
+    let mut access = String::new();
+    print!("S3 endpoint URL (e.g. https://minio.example.com:9000): ");
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stdin().read_line(&mut endpoint);
+    print!("Access key: ");
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stdin().read_line(&mut access);
+    let secret = rpassword::prompt_password("Secret key (hidden): ").unwrap_or_default();
+
+    let endpoint = endpoint.trim().to_string();
+    let access = access.trim().to_string();
+    let secret = secret.trim().to_string();
+    if endpoint.is_empty() || access.is_empty() || secret.is_empty() {
+        eprintln!("All three fields are required.");
+        std::process::exit(1);
+    }
+
+    match upload::set_alias(&config, &endpoint, &access, &secret) {
+        Ok(()) => {
+            config.s3_endpoint = endpoint;
+            if let Err(e) = config.save() {
+                eprintln!("warning: credentials stored, but could not save config: {e}");
+            }
+            println!("Saved credentials to the MinIO client alias '{}'.", config.s3_alias);
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    }
+}
+
 fn cmd_check() {
     let config = load();
     let d = doctor::run(&config);
@@ -249,11 +350,12 @@ fn print_usage() {
            --force, -f      re-index everything\n                       \
            --only a,b,...   only repos matching these names\n                       \
            --no-upload      index locally (upload arrives in M3)\n  \
+         ijsi s3 [sub]        MinIO: status | login | setup | test | sync\n  \
          ijsi check | doctor  Tools, IDEs, repos, and MinIO readiness\n  \
          ijsi config [show|path]  Show resolved config or its file path\n  \
          ijsi version         Print version\n  \
          ijsi help            This help\n\n\
-         Upload (s3) and the intellij.yaml PR flow arrive with later milestones.",
+         The intellij.yaml PR flow arrives with a later milestone.",
         env!("CARGO_PKG_VERSION")
     );
 }
