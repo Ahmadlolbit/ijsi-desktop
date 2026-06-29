@@ -23,7 +23,7 @@ use crate::ecosystem::Ecosystem;
 use crate::error::Result;
 use crate::ide::{self, Ide};
 use crate::model::RepoStatus;
-use crate::{deps, fingerprint, git, indexer, proc, scan};
+use crate::{deps, fingerprint, git, indexer, proc, scan, upload};
 
 /// Options for a refresh run (mirrors `refresh [--force] [--only a,b] [--no-upload]`).
 #[derive(Debug, Clone, Default)]
@@ -130,10 +130,82 @@ pub fn run_refresh(
         }
     });
 
-    let summary = Arc::try_unwrap(summary)
+    let mut summary = Arc::try_unwrap(summary)
         .map(|m| m.into_inner().unwrap())
         .unwrap_or_default();
+
+    // After all repos: upload once (PARITY 11) when not suppressed and there is anything pending.
+    if !opts.no_upload && (summary.indexed > 0 || config.needs_upload_marker().exists()) {
+        run_upload(config, &on_event, &mut summary);
+    }
+
     Ok(summary)
+}
+
+/// The single post-refresh upload step. Reports through the same progress channel using the
+/// reserved repo id "upload"; the GUI shows it as a global note rather than a repo row.
+fn run_upload(
+    config: &Config,
+    on_event: &(impl Fn(ProgressEvent) + Sync),
+    summary: &mut RefreshSummary,
+) {
+    let ready = upload::readiness(config);
+    if !ready.ready {
+        on_event(ProgressEvent {
+            repo_id: "upload".to_string(),
+            status: RepoStatus::Skipped,
+            line: None,
+            message: Some(format!("upload skipped (not ready): {}", ready.problems.join("; "))),
+            done: true,
+            log_path: None,
+        });
+        return;
+    }
+
+    on_event(ProgressEvent {
+        repo_id: "upload".to_string(),
+        status: RepoStatus::Uploading,
+        line: None,
+        message: Some("uploading indexes to MinIO".to_string()),
+        done: false,
+        log_path: None,
+    });
+
+    let result = upload::publish(config, |line| {
+        on_event(ProgressEvent {
+            repo_id: "upload".to_string(),
+            status: RepoStatus::Uploading,
+            line: Some(line.to_string()),
+            message: None,
+            done: false,
+            log_path: None,
+        });
+    });
+
+    match result {
+        Ok(()) => {
+            let _ = std::fs::remove_file(config.needs_upload_marker());
+            on_event(ProgressEvent {
+                repo_id: "upload".to_string(),
+                status: RepoStatus::UpToDate,
+                line: None,
+                message: Some("upload complete".to_string()),
+                done: true,
+                log_path: None,
+            });
+        }
+        Err(e) => {
+            summary.failed += 1;
+            on_event(ProgressEvent {
+                repo_id: "upload".to_string(),
+                status: RepoStatus::Failed,
+                line: None,
+                message: Some(format!("upload failed: {e}")),
+                done: true,
+                log_path: None,
+            });
+        }
+    }
 }
 
 fn run_one(
