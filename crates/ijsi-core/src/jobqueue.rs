@@ -23,7 +23,7 @@ use crate::ecosystem::Ecosystem;
 use crate::error::Result;
 use crate::ide::{self, Ide};
 use crate::model::RepoStatus;
-use crate::{deps, fingerprint, git, indexer, proc, scan, upload};
+use crate::{deps, fingerprint, git, indexer, pr, proc, scan, upload};
 
 /// Options for a refresh run (mirrors `refresh [--force] [--only a,b] [--no-upload]`).
 #[derive(Debug, Clone, Default)]
@@ -342,11 +342,27 @@ fn run_one(
         return Outcome::Failed;
     }
 
-    // 8) record state + mark needs_upload (cleared only after a successful upload in M3)
+    // 8) record state + mark needs_upload (cleared only after a successful upload)
     let _ = fs::write(fingerprint::state_file(config, &repo_id), &fp);
     let _ = File::create(config.needs_upload_marker());
 
-    terminal(RepoStatus::UpToDate, "indexed (pending upload)", Some(log_path_str));
+    // 9) intellij.yaml: extract from the log, merge, and land per the VCS mode.
+    let mut final_msg = String::from("indexed (pending upload)");
+    if let Ok(log_text) = std::fs::read_to_string(&log_path) {
+        if let Ok(true) = pr::write_merged(path, &log_text) {
+            if let Ok(Some(res)) = pr::handle(config, path, &repo_id, &branch) {
+                final_msg.push_str("; ");
+                final_msg.push_str(&res.message);
+                if let Some(url) = res.url {
+                    final_msg.push_str(" (");
+                    final_msg.push_str(&url);
+                    final_msg.push(')');
+                }
+            }
+        }
+    }
+
+    terminal(RepoStatus::UpToDate, &final_msg, Some(log_path_str));
     Outcome::Indexed
 }
 
