@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ipc, type Repo } from "@/lib/ipc";
+import { ipc, type Repo, type RefreshSummary } from "@/lib/ipc";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/Button";
 
@@ -22,6 +22,8 @@ export function RepositoriesPage() {
   const [repos, setRepos] = useState<Repo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [summary, setSummary] = useState<RefreshSummary | null>(null);
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
@@ -48,6 +50,33 @@ export function RepositoriesPage() {
     return f ? list.filter((r) => r.name.toLowerCase().includes(f)) : list;
   }, [repos, filter]);
 
+  async function startRefresh(force: boolean, only?: string[]) {
+    if (refreshing) return;
+    setRefreshing(true);
+    setSummary(null);
+    setError(null);
+    const unlisten = await ipc.onRefreshProgress((ev) => {
+      setRepos((prev) =>
+        prev
+          ? prev.map((r) =>
+              r.id === ev.repoId
+                ? { ...r, status: ev.status, message: ev.line ?? ev.message ?? r.message }
+                : r,
+            )
+          : prev,
+      );
+    });
+    try {
+      setSummary(await ipc.refresh(force, only));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      unlisten();
+      setRefreshing(false);
+      await load();
+    }
+  }
+
   function toggle(id: string) {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -68,6 +97,8 @@ export function RepositoriesPage() {
     );
   }
 
+  const selectedNames = (repos ?? []).filter((r) => selected.has(r.id)).map((r) => r.name);
+
   return (
     <div className="flex h-full flex-col">
       <header className="flex items-center justify-between border-b border-zinc-800 px-8 py-5">
@@ -78,14 +109,24 @@ export function RepositoriesPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button onClick={() => void load()} disabled={loading}>
+          <Button onClick={() => void load()} disabled={loading || refreshing}>
             {loading ? "Scanning..." : "Rescan"}
           </Button>
-          <Button variant="primary" disabled title="Indexing arrives in M2">
-            Refresh
+          <Button onClick={() => void startRefresh(false)} disabled={refreshing}>
+            {refreshing ? "Refreshing..." : "Refresh"}
+          </Button>
+          <Button variant="primary" onClick={() => void startRefresh(true)} disabled={refreshing}>
+            Force re-index
           </Button>
         </div>
       </header>
+
+      {summary && (
+        <div className="border-b border-zinc-800 bg-zinc-900/40 px-8 py-2 text-sm text-zinc-300">
+          Last run: indexed {summary.indexed} · up to date {summary.upToDate} · skipped{" "}
+          {summary.skipped} · failed {summary.failed} (of {summary.total})
+        </div>
+      )}
 
       <div className="flex items-center gap-3 border-b border-zinc-800 px-8 py-3">
         <input
@@ -98,7 +139,10 @@ export function RepositoriesPage() {
           {(repos?.length ?? 0)} repos{selected.size > 0 ? ` - ${selected.size} selected` : ""}
         </span>
         <div className="ml-auto flex items-center gap-2">
-          <Button disabled={selected.size === 0} title="Indexing arrives in M2">
+          <Button
+            disabled={selected.size === 0 || refreshing}
+            onClick={() => void startRefresh(false, selectedNames)}
+          >
             Index selected
           </Button>
         </div>
@@ -139,7 +183,7 @@ export function RepositoriesPage() {
             </thead>
             <tbody>
               {filtered.map((r) => (
-                <tr key={r.id} className="rounded-md bg-zinc-900/40">
+                <tr key={r.id} className="bg-zinc-900/40">
                   <td className="rounded-l-md px-3 py-2.5">
                     <input
                       type="checkbox"
@@ -150,7 +194,11 @@ export function RepositoriesPage() {
                   </td>
                   <td className="px-3 py-2.5">
                     <div className="font-medium text-zinc-100">{r.name}</div>
-                    {r.message && <div className="text-xs text-zinc-500">{r.message}</div>}
+                    {r.message && (
+                      <div className="truncate text-xs text-zinc-500" title={r.message}>
+                        {r.message}
+                      </div>
+                    )}
                   </td>
                   <td className="px-3 py-2.5 font-mono text-xs text-zinc-400">
                     {r.defaultBranch ?? "-"}

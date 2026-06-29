@@ -4,8 +4,11 @@
 //! commands (refresh, s3, ...) and event streaming land as the engine grows per `docs/PLAN.md`.
 
 use serde::Serialize;
+use tauri::Emitter;
 
-use ijsi_core::{doctor, ide, status, Config, Doctor, Ide, Repo};
+use ijsi_core::{
+    doctor, ide, logs, status, Config, Doctor, Ide, RefreshOptions, RefreshSummary, Repo,
+};
 
 #[derive(Serialize)]
 struct AppInfo {
@@ -57,6 +60,45 @@ fn detect_ides() -> std::result::Result<Vec<Ide>, String> {
     Ok(ide::discover(&config))
 }
 
+/// Run a refresh, streaming each `ProgressEvent` to the webview on the `refresh:progress` channel.
+/// Resolves with the summary when the run completes.
+#[tauri::command]
+async fn refresh(
+    app: tauri::AppHandle,
+    force: bool,
+    only: Option<Vec<String>>,
+) -> std::result::Result<RefreshSummary, String> {
+    let config = Config::load().map_err(|e| e.to_string())?;
+    let opts = RefreshOptions {
+        force,
+        only,
+        // Upload arrives in M3; index locally for now.
+        no_upload: true,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        ijsi_core::run_refresh(&config, &opts, move |ev| {
+            let _ = app.emit("refresh:progress", ev);
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+/// List run logs, newest first.
+#[tauri::command]
+fn list_logs() -> std::result::Result<Vec<logs::LogFile>, String> {
+    let config = Config::load().map_err(|e| e.to_string())?;
+    Ok(logs::list(&config))
+}
+
+/// Read a run log (restricted to the log directory).
+#[tauri::command]
+fn read_log(path: String) -> std::result::Result<String, String> {
+    let config = Config::load().map_err(|e| e.to_string())?;
+    logs::read(&config, &path).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -67,7 +109,10 @@ pub fn run() {
             set_config,
             scan_repos,
             run_doctor,
-            detect_ides
+            detect_ides,
+            refresh,
+            list_logs,
+            read_log
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

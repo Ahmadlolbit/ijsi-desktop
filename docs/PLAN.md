@@ -29,7 +29,13 @@ doctor, status; CLI + Tauri exposure; Repositories/Health/Settings pages). 35 en
 - Repositories page: list, status chips, search/filter, multi-select (read-only).
 - **Tests:** fingerprint (a)(b)(c)(d); scan against a fixture REPOS_DIR; config precedence.
 
-## M2 — Indexing pipeline
+## M2 — Indexing pipeline — COMPLETE
+
+Delivered across PRs #11-#14: `proc` (low-priority streaming subprocess), `deps` (per-ecosystem
+install), `indexer`, mutating `git` fetch + fast-forward, the bounded-concurrency `jobqueue` with
+live `ProgressEvent`s, the `ijsi refresh` CLI, Tauri streaming `refresh` + log commands, the
+Repositories page refresh wiring, and the Logs page. 49 engine tests pass. Per-job cancellation is
+deferred to M5 (Polish).
 
 Goal: actually index repos with live progress, in parallel, cancellable.
 

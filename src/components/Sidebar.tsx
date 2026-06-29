@@ -1,9 +1,10 @@
 import { cn } from "@/lib/utils";
 
-export type PageKey = "repos" | "health" | "settings";
+export type PageKey = "repos" | "logs" | "health" | "settings";
 
 const NAV: { key: PageKey; label: string; hint: string }[] = [
   { key: "repos", label: "Repositories", hint: "fleet view" },
+  { key: "logs", label: "Logs", hint: "run output" },
   { key: "health", label: "Health", hint: "doctor" },
   { key: "settings", label: "Settings", hint: "config" },
 ];
