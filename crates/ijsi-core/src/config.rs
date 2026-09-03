@@ -204,6 +204,17 @@ impl Config {
         Config::resolve(&file, &env)
     }
 
+    /// Load defaults + the TOML file, WITHOUT the `IJSI_*` env layer. This is what a settings
+    /// editor must read: editing the effective config would bake session-scoped env overrides
+    /// into the file on the next save.
+    pub fn load_file_layer() -> Result<Config> {
+        let path = Config::config_file_path()?;
+        let file = read_file_partial(&path)?;
+        let mut c = Config::defaults()?;
+        c.apply(&file);
+        Ok(c)
+    }
+
     /// Persist this config to the TOML file (creating parent dirs as needed).
     pub fn save(&self) -> Result<()> {
         let path = Config::config_file_path()?;
@@ -442,6 +453,9 @@ fn read_file_partial(path: &Path) -> Result<PartialConfig> {
 mod tests {
     use super::*;
 
+    /// Serializes tests that mutate process-wide environment variables.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn sample() -> Config {
         Config {
             repos_dir: "/repos".into(),
@@ -541,6 +555,24 @@ mod tests {
     }
 
     #[test]
+    fn load_file_layer_excludes_the_env_overlay() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let toml_path = d.path().join("config.toml");
+        std::fs::write(&toml_path, "s3Bucket = \"from-file\"\n").unwrap();
+
+        std::env::set_var("IJSI_DESKTOP_CONFIG", &toml_path);
+        std::env::set_var("IJSI_S3_BUCKET", "from-env");
+        let file_layer = Config::load_file_layer().unwrap();
+        let effective = Config::load().unwrap();
+        std::env::remove_var("IJSI_S3_BUCKET");
+        std::env::remove_var("IJSI_DESKTOP_CONFIG");
+
+        assert_eq!(file_layer.s3_bucket, "from-file");
+        assert_eq!(effective.s3_bucket, "from-env");
+    }
+
+    #[test]
     fn bash_config_parses_oracle_output() {
         let text = "\
 # ijsi configuration  -  sourced as bash. IJSI_* env vars override these.
@@ -588,6 +620,7 @@ not a key value line
 
     #[test]
     fn import_bash_overlays_onto_file_and_saves_without_env() {
+        let _guard = ENV_LOCK.lock().unwrap();
         let d = tempfile::tempdir().unwrap();
         let toml_path = d.path().join("config.toml");
         let bash_path = d.path().join("bash-config");
