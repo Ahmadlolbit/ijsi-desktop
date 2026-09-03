@@ -281,6 +281,71 @@ impl Config {
         }
         t
     }
+
+    /// One-time import of the bash tool's config into the native TOML config.
+    ///
+    /// Reads the sourced-shell config (at `explicit`, or the oracle's default location), overlays
+    /// its keys onto the current file layer, and persists the result. The `IJSI_*` environment
+    /// layer is deliberately excluded from what gets saved: env overrides stay session-scoped and
+    /// are never baked into the file. Returns the imported config and the bash file it came from.
+    pub fn import_bash(explicit: Option<&Path>) -> Result<(Config, PathBuf)> {
+        let path = match explicit {
+            Some(p) => p.to_path_buf(),
+            None => PartialConfig::bash_config_path().ok_or(CoreError::NoHomeDir)?,
+        };
+        let text = std::fs::read_to_string(&path).map_err(|e| CoreError::io(&path, e))?;
+        let bash = PartialConfig::from_bash_str(&text);
+        let file = read_file_partial(&Config::config_file_path()?)?;
+        let mut c = Config::defaults()?;
+        c.apply(&file);
+        c.apply(&bash);
+        c.save()?;
+        Ok((c, path))
+    }
+}
+
+/// Undo the quoting bash `%q` (used by the oracle's `save_config`) applies to a value: matching
+/// single/double quotes, `$'...'` ANSI-C quoting (common escapes), and backslash escapes in bare
+/// words. Single-quoted content is literal.
+fn unquote_bash(raw: &str) -> String {
+    let v = raw.trim();
+    let b = v.as_bytes();
+    if b.len() >= 2 && b[0] == b'\'' && b[b.len() - 1] == b'\'' {
+        return v[1..v.len() - 1].to_string();
+    }
+    let inner = if b.len() >= 3 && v.starts_with("$'") && v.ends_with('\'') {
+        let mut out = String::new();
+        let mut chars = v[2..v.len() - 1].chars();
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                match chars.next() {
+                    Some('n') => out.push('\n'),
+                    Some('t') => out.push('\t'),
+                    Some(other) => out.push(other),
+                    None => {}
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        return out;
+    } else if b.len() >= 2 && b[0] == b'"' && b[b.len() - 1] == b'"' {
+        &v[1..v.len() - 1]
+    } else {
+        v
+    };
+    let mut out = String::new();
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(n) = chars.next() {
+                out.push(n);
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 impl PartialConfig {
@@ -305,6 +370,63 @@ impl PartialConfig {
             s3_prefix: g("IJSI_S3_PREFIX"),
             public_base_url: g("IJSI_PUBLIC_BASE_URL"),
         }
+    }
+
+    /// Where the bash oracle keeps its config: `$IJSI_CONFIG`, else
+    /// `${XDG_CONFIG_HOME:-~/.config}/ijsi/config` (oracle `CONFIG_FILE`).
+    pub fn bash_config_path() -> Option<PathBuf> {
+        if let Some(p) = std::env::var_os("IJSI_CONFIG") {
+            return Some(PathBuf::from(p));
+        }
+        let base = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| directories::BaseDirs::new().map(|b| b.home_dir().join(".config")))?;
+        Some(base.join("ijsi/config"))
+    }
+
+    /// Parse the bash tool's sourced-shell config (`KEY=value` lines) into a sparse overlay.
+    ///
+    /// Comments and blank lines are skipped, values are bash-unquoted, and an empty value counts
+    /// as unset, matching the oracle's `${VAR:-default}` resolution. `PHPSTORM_IDE` maps onto the
+    /// generalized `ide` key; unknown keys are ignored.
+    pub fn from_bash_str(s: &str) -> PartialConfig {
+        let mut p = PartialConfig::default();
+        for line in s.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let Some((key, raw)) = line.split_once('=') else {
+                continue;
+            };
+            let value = unquote_bash(raw);
+            if value.is_empty() {
+                continue;
+            }
+            let slot = match key.trim() {
+                "REPOS_DIR" => &mut p.repos_dir,
+                "CACHE_DIR" => &mut p.cache_dir,
+                "CLI" => &mut p.cli,
+                "MC" => &mut p.mc,
+                "COMPOSER" => &mut p.composer,
+                "TOOLBOX_APPS" => &mut p.toolbox_apps,
+                "PHPSTORM_IDE" | "IDE" => &mut p.ide,
+                "DEFAULT_BRANCH" => &mut p.default_branch,
+                "INTELLIJ_YAML_VCS" => {
+                    p.intellij_yaml_vcs = Some(YamlVcs::parse(&value));
+                    continue;
+                }
+                "S3_ALIAS" => &mut p.s3_alias,
+                "S3_ENDPOINT" => &mut p.s3_endpoint,
+                "S3_BUCKET" => &mut p.s3_bucket,
+                "S3_PREFIX" => &mut p.s3_prefix,
+                "PUBLIC_BASE_URL" => &mut p.public_base_url,
+                _ => continue,
+            };
+            *slot = Some(value);
+        }
+        p
     }
 }
 
@@ -416,5 +538,82 @@ mod tests {
         assert_eq!(c.data_dir(), Path::new("/cache/tool-data"));
         assert_eq!(c.state_dir(), Path::new("/cache/state"));
         assert_eq!(c.server_dir(), Path::new("/cache/tool-data/server"));
+    }
+
+    #[test]
+    fn bash_config_parses_oracle_output() {
+        let text = "\
+# ijsi configuration  -  sourced as bash. IJSI_* env vars override these.
+# NOTE: S3 credentials are NOT stored here.
+
+REPOS_DIR=/home/x/Main
+
+CACHE_DIR=/home/x/.cache/ij-shared-indexes
+CLI=ij-shared-indexes-tool-cli
+MC=mcli
+PHPSTORM_IDE=auto
+DEFAULT_BRANCH=''
+INTELLIJ_YAML_VCS=leave
+S3_ALIAS=ijsi
+S3_ENDPOINT='http://192.168.1.10:9000'
+S3_BUCKET=\"jetbrains-index\"
+S3_PREFIX=''
+PUBLIC_BASE_URL=''
+";
+        let p = PartialConfig::from_bash_str(text);
+        assert_eq!(p.repos_dir.as_deref(), Some("/home/x/Main"));
+        assert_eq!(p.mc.as_deref(), Some("mcli"));
+        assert_eq!(p.ide.as_deref(), Some("auto"), "PHPSTORM_IDE maps to ide");
+        assert_eq!(p.intellij_yaml_vcs, Some(YamlVcs::Leave));
+        assert_eq!(p.s3_endpoint.as_deref(), Some("http://192.168.1.10:9000"));
+        assert_eq!(p.s3_bucket.as_deref(), Some("jetbrains-index"));
+        assert!(p.default_branch.is_none(), "empty value counts as unset");
+        assert!(p.s3_prefix.is_none());
+        assert!(p.public_base_url.is_none());
+    }
+
+    #[test]
+    fn bash_config_unquotes_escaped_and_ansi_values() {
+        let text = "\
+REPOS_DIR=/home/x/My\\ Repos
+TOOLBOX_APPS=$'/home/x/Tool\\'s'
+UNKNOWN_KEY=ignored
+not a key value line
+";
+        let p = PartialConfig::from_bash_str(text);
+        assert_eq!(p.repos_dir.as_deref(), Some("/home/x/My Repos"));
+        assert_eq!(p.toolbox_apps.as_deref(), Some("/home/x/Tool's"));
+        assert!(p.cli.is_none());
+    }
+
+    #[test]
+    fn import_bash_overlays_onto_file_and_saves_without_env() {
+        let d = tempfile::tempdir().unwrap();
+        let toml_path = d.path().join("config.toml");
+        let bash_path = d.path().join("bash-config");
+        std::fs::write(
+            &toml_path,
+            "reposDir = \"/from-toml\"\ns3Bucket = \"old\"\n",
+        )
+        .unwrap();
+        std::fs::write(&bash_path, "S3_BUCKET=new-bucket\nMC=mcli\n").unwrap();
+
+        // Point the native config at the temp file; env layer must not leak into the save.
+        std::env::set_var("IJSI_DESKTOP_CONFIG", &toml_path);
+        std::env::set_var("IJSI_S3_ALIAS", "env-alias");
+        let (c, from) = Config::import_bash(Some(&bash_path)).unwrap();
+        std::env::remove_var("IJSI_S3_ALIAS");
+        std::env::remove_var("IJSI_DESKTOP_CONFIG");
+
+        assert_eq!(from, bash_path);
+        assert_eq!(c.repos_dir, "/from-toml", "existing file values survive");
+        assert_eq!(c.s3_bucket, "new-bucket", "bash values win over the file");
+        assert_eq!(c.mc, "mcli");
+        let saved = std::fs::read_to_string(&toml_path).unwrap();
+        assert!(saved.contains("new-bucket"));
+        assert!(
+            !saved.contains("env-alias"),
+            "env overrides must not be baked into the saved file"
+        );
     }
 }
