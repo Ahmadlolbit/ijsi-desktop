@@ -19,10 +19,14 @@ use serde::Serialize;
 
 use crate::config::Config;
 use crate::ecosystem::Ecosystem;
-use crate::error::Result;
+use crate::error::{CoreError, Result};
 use crate::ide::{self, Ide};
 use crate::model::RepoStatus;
 use crate::{deps, fingerprint, git, indexer, pr, proc, scan, upload};
+
+/// In-process refresh gate: two overlapping `run_refresh` calls (e.g. a double-triggered GUI
+/// command) must never run concurrently (PARITY 11).
+static REFRESH_GATE: Mutex<()> = Mutex::new(());
 
 /// Options for a refresh run (mirrors `refresh [--force] [--only a,b] [--no-upload]`).
 #[derive(Debug, Clone, Default)]
@@ -100,9 +104,32 @@ pub fn run_refresh(
     cancel: &AtomicBool,
     on_event: impl Fn(ProgressEvent) + Sync,
 ) -> Result<RefreshSummary> {
+    // No overlapping refreshes: an in-process gate (double GUI trigger), then the oracle's
+    // cross-process flock on <cache>/refresh.lock so the GUI, the CLI, and a scheduled run can
+    // never race each other's git updates, indexer data dir, or upload (PARITY 11).
+    let _in_process = match REFRESH_GATE.try_lock() {
+        Ok(guard) => guard,
+        Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => {
+            return Err(CoreError::Busy(
+                "a refresh is already running in this app".to_string(),
+            ));
+        }
+    };
+
     fs::create_dir_all(config.state_dir()).ok();
     fs::create_dir_all(config.log_dir()).ok();
     fs::create_dir_all(config.data_dir()).ok();
+
+    let lock_path = Path::new(&config.cache_dir).join("refresh.lock");
+    let lock_file = File::create(&lock_path).map_err(|e| CoreError::io(&lock_path, e))?;
+    let mut file_lock = fd_lock::RwLock::new(lock_file);
+    let _cross_process = file_lock.try_write().map_err(|_| {
+        CoreError::Busy(
+            "another ijsi process holds the refresh lock (refresh.lock) - is a CLI or scheduled run active?"
+                .to_string(),
+        )
+    })?;
 
     let ides = ide::discover(config);
     let mut paths = scan::discover_repo_paths(Path::new(&config.repos_dir))?;
@@ -475,6 +502,9 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
+    /// Serializes tests that exercise the process-global refresh gate.
+    static GATE_TESTS: Mutex<()> = Mutex::new(());
+
     #[test]
     fn match_only_uses_basename_exact_or_substring() {
         let p = PathBuf::from("/repos/api-billing");
@@ -508,7 +538,30 @@ mod tests {
     }
 
     #[test]
+    fn refresh_refuses_to_run_while_the_file_lock_is_held() {
+        let _serial = GATE_TESTS.lock().unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let mut c = Config::defaults().unwrap();
+        c.repos_dir = d.path().join("none").to_string_lossy().into_owned();
+        c.cache_dir = d.path().join("cache").to_string_lossy().into_owned();
+        std::fs::create_dir_all(&c.cache_dir).unwrap();
+
+        let lock_path = std::path::Path::new(&c.cache_dir).join("refresh.lock");
+        let held = std::fs::File::create(&lock_path).unwrap();
+        let mut held_lock = fd_lock::RwLock::new(held);
+        let _guard = held_lock.try_write().unwrap();
+
+        let cancel = AtomicBool::new(false);
+        let err = run_refresh(&c, &RefreshOptions::default(), &cancel, |_| {}).unwrap_err();
+        assert!(
+            err.to_string().contains("refresh lock"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
     fn empty_repos_dir_yields_zero_summary() {
+        let _serial = GATE_TESTS.lock().unwrap();
         let d = tempfile::tempdir().unwrap();
         let mut c = Config::defaults().unwrap();
         c.repos_dir = d.path().join("none").to_string_lossy().into_owned();
