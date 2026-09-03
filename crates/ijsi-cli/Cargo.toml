@@ -12,5 +12,6 @@ name = "ijsi"
 path = "src/main.rs"
 
 [dependencies]
+ctrlc = "3"
 ijsi-core.workspace = true
 rpassword = "7.5.4"

@@ -453,18 +453,30 @@ fn run_one(
                     log_path: None,
                 });
             };
-            match proc::run_streamed(&cmd.program, &arg_refs, Some(path), true, sink) {
-                Ok(r) => r.success,
-                Err(_) => false,
-            }
+            proc::run_streamed_controlled(
+                &cmd.program,
+                &arg_refs,
+                Some(path),
+                true,
+                Some(cancel),
+                None,
+                sink,
+            )
         };
-        if !ok {
-            terminal(
-                RepoStatus::Failed,
-                "dependency install failed (see log)",
-                Some(log_path_str),
-            );
-            return Outcome::Failed;
+        match ok {
+            Ok(r) if r.cancelled => {
+                terminal(RepoStatus::Skipped, "cancelled", Some(log_path_str));
+                return Outcome::Skipped;
+            }
+            Ok(r) if r.success => {}
+            _ => {
+                terminal(
+                    RepoStatus::Failed,
+                    "dependency install failed (see log)",
+                    Some(log_path_str),
+                );
+                return Outcome::Failed;
+            }
         }
     }
 
@@ -504,18 +516,22 @@ fn run_one(
                 log_path: None,
             });
         };
-        match indexer::run_index(config, path, &ide_home, sink) {
-            Ok(r) => r.success,
-            Err(_) => false,
-        }
+        indexer::run_index(config, path, &ide_home, Some(cancel), sink)
     };
-    if !indexed {
-        terminal(
-            RepoStatus::Failed,
-            "indexing failed (see log)",
-            Some(log_path_str),
-        );
-        return Outcome::Failed;
+    match indexed {
+        Ok(r) if r.cancelled => {
+            terminal(RepoStatus::Skipped, "cancelled", Some(log_path_str));
+            return Outcome::Skipped;
+        }
+        Ok(r) if r.success => {}
+        _ => {
+            terminal(
+                RepoStatus::Failed,
+                "indexing failed (see log)",
+                Some(log_path_str),
+            );
+            return Outcome::Failed;
+        }
     }
 
     // 8) record state + mark needs_upload (cleared only after a successful upload). A failed
