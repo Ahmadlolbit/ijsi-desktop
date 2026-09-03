@@ -54,11 +54,63 @@ pub fn discover_repo_paths(repos_dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(out)
 }
 
+/// One `*`-wildcard pattern match against a repo basename (exact when no `*` present).
+fn name_matches(name: &str, pattern: &str) -> bool {
+    if !pattern.contains('*') {
+        return name == pattern;
+    }
+    let parts: Vec<&str> = pattern.split('*').collect();
+    let mut rest = name;
+    for (i, part) in parts.iter().enumerate() {
+        if part.is_empty() {
+            continue;
+        }
+        if i == 0 {
+            let Some(after) = rest.strip_prefix(part) else {
+                return false;
+            };
+            rest = after;
+        } else if i == parts.len() - 1 && !pattern.ends_with('*') {
+            return rest.ends_with(part);
+        } else {
+            let Some(idx) = rest.find(part) else {
+                return false;
+            };
+            rest = &rest[idx + part.len()..];
+        }
+    }
+    true
+}
+
+/// Discover repos and apply the configured include/exclude patterns: a non-empty
+/// `repos_include` keeps only matching basenames; `repos_exclude` then removes matches. This is
+/// the discovery every managing path (scan, fleet, refresh, doctor) must use, so a mixed
+/// projects folder never gets uninvited repos indexed.
+pub fn discover_filtered(config: &Config) -> Result<Vec<PathBuf>> {
+    let mut paths = discover_repo_paths(Path::new(&config.repos_dir))?;
+    paths.retain(|p| {
+        let name = p
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let included = config.repos_include.is_empty()
+            || config
+                .repos_include
+                .iter()
+                .any(|pat| name_matches(&name, pat));
+        included
+            && !config
+                .repos_exclude
+                .iter()
+                .any(|pat| name_matches(&name, pat))
+    });
+    Ok(paths)
+}
+
 /// Discover repos under the configured `repos_dir` and build their rows (status Unknown; git
 /// and fingerprint enrichment happen in later phases).
 pub fn scan(config: &Config) -> Result<Vec<Repo>> {
-    let dir = Path::new(&config.repos_dir);
-    let paths = discover_repo_paths(dir)?;
+    let paths = discover_filtered(config)?;
     Ok(paths
         .iter()
         .map(|p| {
@@ -121,6 +173,42 @@ mod tests {
         let d = tempdir().unwrap();
         let missing = d.path().join("does-not-exist");
         assert!(discover_repo_paths(&missing).unwrap().is_empty());
+    }
+
+    #[test]
+    fn name_matches_supports_exact_and_wildcards() {
+        assert!(name_matches("wsc_api", "wsc_api"));
+        assert!(!name_matches("wsc_api", "wsc"));
+        assert!(name_matches("wsc_api", "wsc_*"));
+        assert!(name_matches("fast_sim_api", "*_api"));
+        assert!(name_matches("smart_offers_api", "*offers*"));
+        assert!(!name_matches("oracle-sync", "wsc_*"));
+    }
+
+    #[test]
+    fn discover_filtered_applies_include_then_exclude() {
+        let d = tempdir().unwrap();
+        make_repo(d.path(), "wsc_api", "composer.json");
+        make_repo(d.path(), "wsc_otp_api", "composer.json");
+        make_repo(d.path(), "oracle-sync", "composer.json");
+        let mut c = Config::defaults().unwrap();
+        c.repos_dir = d.path().to_string_lossy().into_owned();
+
+        c.repos_include = vec!["wsc_*".to_string()];
+        let names: Vec<String> = discover_filtered(&c)
+            .unwrap()
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["wsc_api", "wsc_otp_api"]);
+
+        c.repos_exclude = vec!["*otp*".to_string()];
+        let names: Vec<String> = discover_filtered(&c)
+            .unwrap()
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["wsc_api"], "exclude wins after include");
     }
 
     #[test]

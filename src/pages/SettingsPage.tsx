@@ -3,7 +3,23 @@ import { ipc, type Config, type YamlVcs } from "@/lib/ipc";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 
-type StringField = Exclude<keyof Config, "intellijYamlVcs" | "maxJobs" | "indexConcurrency">;
+type StringField = Exclude<
+  keyof Config,
+  "intellijYamlVcs" | "maxJobs" | "indexConcurrency" | "reposInclude" | "reposExclude"
+>;
+
+const LIST_FIELDS: { key: "reposInclude" | "reposExclude"; label: string; hint: string }[] = [
+  {
+    key: "reposInclude",
+    label: "Only these repos",
+    hint: "comma-separated names, * wildcards; empty = all discovered repos",
+  },
+  {
+    key: "reposExclude",
+    label: "Never these repos",
+    hint: "comma-separated names, * wildcards; applied after the include list",
+  },
+];
 
 const NUMBER_FIELDS: { key: "maxJobs" | "indexConcurrency"; label: string; hint: string }[] = [
   { key: "maxJobs", label: "Worker threads", hint: "0 = auto (cpus - 2)" },
@@ -67,6 +83,7 @@ export function SettingsPage() {
 
   const [maintNote, setMaintNote] = useState<string | null>(null);
   const [maintBusy, setMaintBusy] = useState(false);
+  const [listText, setListText] = useState<Record<string, string>>({});
 
   async function runMaint(fn: () => Promise<string>) {
     setMaintBusy(true);
@@ -141,6 +158,33 @@ export function SettingsPage() {
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div className="border-t border-zinc-800 pt-5">
+              <div className="mb-2 text-sm font-medium text-zinc-300">Fleet filter</div>
+              {LIST_FIELDS.map((f) => (
+                <div key={f.key} className="grid grid-cols-[200px_1fr] items-center gap-4 pb-3">
+                  <label className="text-sm text-zinc-400" htmlFor={f.key}>
+                    {f.label}
+                    <span className="block text-xs text-zinc-600">{f.hint}</span>
+                  </label>
+                  <input
+                    id={f.key}
+                    value={listText[f.key] ?? config[f.key].join(", ")}
+                    onChange={(e) => {
+                      const raw = e.currentTarget.value;
+                      setListText((t) => ({ ...t, [f.key]: raw }));
+                      const list = raw
+                        .split(",")
+                        .map((v) => v.trim())
+                        .filter((v) => v.length > 0);
+                      setConfig((c) => (c ? { ...c, [f.key]: list } : c));
+                      setSaved(false);
+                    }}
+                    className="rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-sm text-zinc-200 focus:border-zinc-600 focus:outline-none"
+                  />
+                </div>
+              ))}
             </div>
 
             <div className="border-t border-zinc-800 pt-5">

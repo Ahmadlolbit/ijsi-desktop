@@ -311,8 +311,7 @@ fn cmd_reset_state(args: &[String]) {
             println!("State reset ({n} repos). Next refresh re-checks all repos.");
         }
         Some(name) => {
-            let dir = std::path::Path::new(&config.repos_dir);
-            let paths = ijsi_core::scan::discover_repo_paths(dir).unwrap_or_default();
+            let paths = ijsi_core::scan::discover_filtered(&config).unwrap_or_default();
             let found = paths.into_iter().find(|p| {
                 let base = p
                     .file_name()
