@@ -14,12 +14,31 @@ use crate::{git, intellij_yaml};
 
 const PR_BRANCH: &str = "ijsi/intellij-yaml";
 const PR_TITLE: &str = "intellij.yaml fix";
-const PR_BODY: &str =
-    "Adds/updates `intellij.yaml` so JetBrains IDEs download the team's prebuilt \
-shared index (project sources + dependencies) from the configured bucket instead of indexing the \
-project from scratch.\n\nGenerated automatically by ijsi. This PR changes only `intellij.yaml`. \
-Safe to merge after a glance. The `ijsi/intellij-yaml` branch is managed by ijsi and force-pushed \
-on each update - please do not push your own commits to it.";
+
+/// The PR branch to use: the configured one, or the default when blank.
+pub fn branch_name(config: &Config) -> &str {
+    let b = config.pr_branch.trim();
+    if b.is_empty() {
+        PR_BRANCH
+    } else {
+        b
+    }
+}
+
+/// The PR title (also the commit message): the configured one, or the default when blank.
+pub fn title(config: &Config) -> &str {
+    let t = config.pr_title.trim();
+    if t.is_empty() {
+        PR_TITLE
+    } else {
+        t
+    }
+}
+
+/// The PR body with `{branch}` expanded to the effective branch name.
+pub fn body(config: &Config) -> String {
+    config.pr_body.replace("{branch}", branch_name(config))
+}
 
 /// Result of landing `intellij.yaml`.
 #[derive(Debug, Clone)]
@@ -116,6 +135,9 @@ fn note(message: impl Into<String>) -> PrResult {
 
 /// Open or update the `ijsi/intellij-yaml` PR (PARITY 9). Non-fatal: returns a note on any skip.
 pub fn open_pr(config: &Config, repo: &Path, repo_id: &str, branch: &str) -> PrResult {
+    let pr_branch = branch_name(config);
+    let pr_title = title(config);
+    let pr_body = body(config);
     let gen = repo.join("intellij.yaml");
     if !gen.is_file() {
         return note("no intellij.yaml to land");
@@ -139,15 +161,15 @@ pub fn open_pr(config: &Config, repo: &Path, repo_id: &str, branch: &str) -> PrR
             message: format!("intellij.yaml already current on {branch}"),
             url: gh_capture(
                 repo,
-                &["pr", "view", PR_BRANCH, "--json", "url", "-q", ".url"],
+                &["pr", "view", pr_branch, "--json", "url", "-q", ".url"],
             ),
         };
     }
 
-    let _ = git::run_git(repo, &["fetch", "origin", PR_BRANCH]);
+    let _ = git::run_git(repo, &["fetch", "origin", pr_branch]);
     let prcur = git::run_git(
         repo,
-        &["show", &format!("origin/{PR_BRANCH}:intellij.yaml")],
+        &["show", &format!("origin/{pr_branch}:intellij.yaml")],
     )
     .unwrap_or_default();
 
@@ -187,7 +209,7 @@ pub fn open_pr(config: &Config, repo: &Path, repo_id: &str, branch: &str) -> PrR
         if git::run_git(&wt, &["config", "user.email"]).is_err() {
             cargs.extend(["-c", "user.name=ijsi", "-c", "user.email=ijsi@localhost"]);
         }
-        cargs.extend(["commit", "-q", "-m", PR_TITLE]);
+        cargs.extend(["commit", "-q", "-m", pr_title]);
         if git::run_git(&wt, &cargs).is_err() {
             cleanup_worktree(repo, &wt);
             return note("could not create the intellij.yaml commit - skipping");
@@ -198,14 +220,14 @@ pub fn open_pr(config: &Config, repo: &Path, repo_id: &str, branch: &str) -> PrR
                 "push",
                 "-f",
                 "origin",
-                &format!("HEAD:refs/heads/{PR_BRANCH}"),
+                &format!("HEAD:refs/heads/{pr_branch}"),
             ],
         )
         .is_err()
         {
             cleanup_worktree(repo, &wt);
             return note(format!(
-                "pushed nothing: no push access to {PR_BRANCH} - skipping"
+                "pushed nothing: no push access to {pr_branch} - skipping"
             ));
         }
         cleanup_worktree(repo, &wt);
@@ -214,14 +236,14 @@ pub fn open_pr(config: &Config, repo: &Path, repo_id: &str, branch: &str) -> PrR
     // Only an OPEN PR counts as already-open; a merged/closed one must not suppress a new one.
     let state = gh_capture(
         repo,
-        &["pr", "view", PR_BRANCH, "--json", "state", "-q", ".state"],
+        &["pr", "view", pr_branch, "--json", "state", "-q", ".state"],
     );
     if state.as_deref() == Some("OPEN") {
         return PrResult {
-            message: format!("intellij.yaml fix already open (branch {PR_BRANCH} updated)"),
+            message: format!("{pr_title} already open (branch {pr_branch} updated)"),
             url: gh_capture(
                 repo,
-                &["pr", "view", PR_BRANCH, "--json", "url", "-q", ".url"],
+                &["pr", "view", pr_branch, "--json", "url", "-q", ".url"],
             ),
         };
     }
@@ -229,16 +251,16 @@ pub fn open_pr(config: &Config, repo: &Path, repo_id: &str, branch: &str) -> PrR
     match gh_capture(
         repo,
         &[
-            "pr", "create", "--base", branch, "--head", PR_BRANCH, "--title", PR_TITLE, "--body",
-            PR_BODY,
+            "pr", "create", "--base", branch, "--head", pr_branch, "--title", pr_title, "--body",
+            &pr_body,
         ],
     ) {
         Some(url) => PrResult {
-            message: "opened intellij.yaml fix PR".to_string(),
+            message: format!("opened {pr_title} PR"),
             url: Some(url),
         },
         None => note(format!(
-            "pushed {PR_BRANCH} but could not open PR (open it manually)"
+            "pushed {pr_branch} but could not open PR (open it manually)"
         )),
     }
 }
@@ -283,6 +305,24 @@ mod tests {
     fn write_merged_false_without_block() {
         let d = tempdir().unwrap();
         assert!(!write_merged(d.path(), "just logs\nno yaml\n").unwrap());
+    }
+
+    #[test]
+    fn pr_naming_falls_back_and_renders_the_branch_placeholder() {
+        let mut c = Config::defaults().unwrap();
+        assert_eq!(branch_name(&c), "ijsi/intellij-yaml");
+        assert_eq!(title(&c), "intellij.yaml fix");
+        assert!(body(&c).contains("`ijsi/intellij-yaml` branch"));
+
+        c.pr_branch = "chore/shared-index".into();
+        c.pr_title = "SW-2587 update intellij.yaml".into();
+        c.pr_body = "Managed branch: {branch}.".into();
+        assert_eq!(branch_name(&c), "chore/shared-index");
+        assert_eq!(title(&c), "SW-2587 update intellij.yaml");
+        assert_eq!(body(&c), "Managed branch: chore/shared-index.");
+
+        c.pr_branch = "  ".into();
+        assert_eq!(branch_name(&c), "ijsi/intellij-yaml", "blank falls back");
     }
 
     #[test]

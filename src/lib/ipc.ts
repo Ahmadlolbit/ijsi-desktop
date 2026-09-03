@@ -106,6 +106,9 @@ export interface Config {
   indexConcurrency: number;
   reposInclude: string[];
   reposExclude: string[];
+  prBranch: string;
+  prTitle: string;
+  prBody: string;
 }
 
 export interface RefreshSummary {

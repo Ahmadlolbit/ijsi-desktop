@@ -5,7 +5,12 @@ import { cn } from "@/lib/utils";
 
 type StringField = Exclude<
   keyof Config,
-  "intellijYamlVcs" | "maxJobs" | "indexConcurrency" | "reposInclude" | "reposExclude"
+  | "intellijYamlVcs"
+  | "maxJobs"
+  | "indexConcurrency"
+  | "reposInclude"
+  | "reposExclude"
+  | "prBody"
 >;
 
 const LIST_FIELDS: { key: "reposInclude" | "reposExclude"; label: string; hint: string }[] = [
@@ -49,6 +54,11 @@ const FIELDS: { key: StringField; label: string; hint?: string }[] = [
   { key: "s3Bucket", label: "S3 bucket" },
   { key: "s3Prefix", label: "S3 prefix", hint: "optional" },
   { key: "publicBaseUrl", label: "Public base URL", hint: "blank = derive from endpoint" },
+];
+
+const PR_FIELDS: { key: "prBranch" | "prTitle"; label: string; hint: string }[] = [
+  { key: "prBranch", label: "PR branch", hint: "blank = ijsi/intellij-yaml" },
+  { key: "prTitle", label: "PR title", hint: "also the commit message; blank = intellij.yaml fix" },
 ];
 
 const VCS_OPTIONS: { value: YamlVcs; label: string }[] = [
@@ -162,6 +172,43 @@ export function SettingsPage() {
                     {o.label}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            <div className="border-t border-zinc-800 pt-5">
+              <div className="mb-2 text-sm font-medium text-zinc-300">intellij.yaml pull request</div>
+              {PR_FIELDS.map((f) => (
+                <div key={f.key} className="grid grid-cols-[200px_1fr] items-center gap-4 pb-3">
+                  <label className="text-sm text-zinc-400" htmlFor={f.key}>
+                    {f.label}
+                    <span className="block text-xs text-zinc-600">{f.hint}</span>
+                  </label>
+                  <input
+                    id={f.key}
+                    value={config[f.key]}
+                    onChange={(e) => update(f.key, e.currentTarget.value)}
+                    className="rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-sm text-zinc-200 focus:border-zinc-600 focus:outline-none"
+                  />
+                </div>
+              ))}
+              <div className="grid grid-cols-[200px_1fr] items-start gap-4 pb-3">
+                <label className="pt-1.5 text-sm text-zinc-400" htmlFor="prBody">
+                  PR body
+                  <span className="block text-xs text-zinc-600">
+                    {"{branch}"} expands to the PR branch
+                  </span>
+                </label>
+                <textarea
+                  id="prBody"
+                  rows={4}
+                  value={config.prBody}
+                  onChange={(e) => {
+                    const value = e.currentTarget.value;
+                    setConfig((c) => (c ? { ...c, prBody: value } : c));
+                    setSaved(false);
+                  }}
+                  className="rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-sm text-zinc-200 focus:border-zinc-600 focus:outline-none"
+                />
               </div>
             </div>
 
