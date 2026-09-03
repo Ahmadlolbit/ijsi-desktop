@@ -5,7 +5,7 @@
 //! (`~/.mc/config.json`, mode 0600), matching the oracle. The pure preflight check is reused from
 //! [`crate::doctor`].
 
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use serde::Serialize;
 
@@ -96,10 +96,37 @@ pub fn bucket_ref(config: &Config) -> String {
     format!("{}/{}", config.s3_alias, config.s3_bucket)
 }
 
-/// Register/update the alias from credentials (modern verb, then legacy fallback). The secret is
-/// stored by the client, not by us.
+/// Run a command feeding `input` on stdin, discarding output; true on exit 0.
+fn run_ok_with_stdin(client: &str, args: &[&str], input: &str) -> bool {
+    use std::io::Write;
+
+    let child = Command::new(client)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut child) = child else {
+        return false;
+    };
+    if let Some(mut sin) = child.stdin.take() {
+        let _ = sin.write_all(input.as_bytes());
+    }
+    child.wait().map(|s| s.success()).unwrap_or(false)
+}
+
+/// Register/update the alias from credentials. The keys are fed on stdin first (the client
+/// prompts for missing keys), so they never appear in the process list; the argv forms remain
+/// as fallbacks for clients without prompting. The secret is stored by the client, not by us.
 pub fn set_alias(config: &Config, endpoint: &str, access: &str, secret: &str) -> Result<()> {
     let client = require_client(config)?;
+    if run_ok_with_stdin(
+        &client,
+        &["alias", "set", &config.s3_alias, endpoint],
+        &format!("{access}\n{secret}\n"),
+    ) {
+        return Ok(());
+    }
     if run_ok(
         &client,
         &["alias", "set", &config.s3_alias, endpoint, access, secret],
@@ -231,6 +258,30 @@ mod tests {
         c.s3_alias = "ijsi".into();
         c.s3_bucket = "indexes".into();
         assert_eq!(bucket_ref(&c), "ijsi/indexes");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn set_alias_feeds_the_keys_on_stdin() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let d = tempfile::tempdir().unwrap();
+        let mut c = Config::defaults().unwrap();
+        let marker = d.path().join("got-stdin");
+        let stub = d.path().join("stub-mc");
+        std::fs::write(
+            &stub,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in\nalias)\n  read -r a; read -r s\n  [ \"$a\" = AKEY ] && [ \"$s\" = SKEY ] && touch {} && exit 0\n  exit 1;;\nesac\nexit 0\n",
+                marker.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        c.mc = stub.to_string_lossy().into_owned();
+
+        set_alias(&c, "http://127.0.0.1:9", "AKEY", "SKEY").unwrap();
+        assert!(marker.exists(), "keys must arrive via stdin, not argv");
     }
 
     #[test]
