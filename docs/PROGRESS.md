@@ -5,19 +5,28 @@ Newest session on top. Status of milestones is tracked in `PLAN.md`.
 
 ## Current status
 
-- Milestones: **M0-M7 addressed.** M6 core polish done (maintenance, cancellation, notifications);
-  M7 packaging done (CI + release workflows + bundle metadata). Deferred polish: light theme,
-  system tray, adaptive small-window layout, and macOS/Windows code signing.
+- Milestones: **M0-M7 addressed**, plus the 2026-09 hardening stack (PRs #27-#44, session 2
+  below): correctness fixes, refresh locking, concurrency controls, kill-on-cancel, fleet
+  filters, composer flags + install skip, PR-flow config, the sandbox pipeline harness, a
+  macOS/Windows CI matrix, CLI additions, persisted last-run rows, and consumer/scheduling
+  docs. 89 unit tests + the integration harness; rustfmt-clean; clippy-clean (core+cli).
 - Repo: https://github.com/Ahmadlolbit/ijsi-desktop (private, MIT, owner Ahmadlolbit).
-- The app is feature-complete and shippable via CI: scan -> index -> upload -> intellij.yaml PR,
-  full GUI (Repositories + diff, MinIO, Logs, Health, Setup, Settings), the `ijsi` CLI, and the
-  dependency installer. 67 engine tests; rustfmt-clean; clippy-clean; release build verified.
-- Possible next work: the deferred polish above; a "import bash config" step; per-repo row actions
-  (force-reindex/forget-state context menu); broader service/UI tests; real end-to-end run against
-  the owner's MinIO + IDEs.
-- Note: the owner has a working MinIO (`ijsi` alias in `mcli`) with `jetbrains-index*` buckets; the
-  native app's own config still needs its `s3Endpoint`/`s3Bucket` set (Settings or `s3 login`) to
-  be upload-ready, since it does not read the bash tool's config file.
+- **PR stack awaiting merge in order** (#27 first; each retargets to main as its base merges):
+  #27 import-bash-config, #28 ide-resolution, #29 selected-exact-match, #30
+  surface-pipeline-failures, #31 settings-file-layer, #32 refresh-lock, #33
+  concurrency-controls, #34 cancel-kills-processes, #35 upload-marker-and-doctor-git, #36
+  repo-filters, #37 composer-args-and-deps-skip, #38 pr-flow-config, #39 secret-via-stdin,
+  #40 pipeline-harness, #41 ci-matrix, #42 cli-additions, #43 gui-row-actions, #44 this one.
+- Open question for a machine with the real JetBrains CLI: whether
+  `ij-shared-indexes-tool-cli` tolerates concurrent runs against one `--data-directory`.
+  Until verified, `index_concurrency` defaults to 1 (serial, like the oracle); raise it after
+  testing on the rig.
+- Remaining deferred polish: light theme, system tray, adaptive small-window layout,
+  macOS/Windows code signing, retention/GC for old index chunks in the bucket (document a
+  MinIO ILM rule, or add a prune command once the real server layout is confirmed).
+- Note: the owner's Arch box has the working MinIO (`ijsi` alias in `mcli`) and the indexer
+  CLI; the current Fedora box does not (see CLAUDE.md prerequisites for what to install).
+  `ijsi config import-bash` seeds the native config from the bash tool's file where one exists.
 
 ## Important conventions (do not regress)
 
@@ -46,6 +55,35 @@ Newest session on top. Status of milestones is tracked in `PLAN.md`.
   client is present as `mcli`.
 
 ## Session log
+
+### Session 2 — 2026-09-03 — full-project review + hardening stack (PRs #27-#44)
+
+Read the entire codebase and shipped an 18-PR improvement stack (each PR based on the previous;
+merge in order):
+
+- Phase 0 - truth: `config import-bash` (+ Settings import button); a hermetic end-to-end
+  harness (sandbox repos, file origins, stub indexer/mc, real composer/git/IDE detection)
+  passing 19/19 scenario checks on the real machine.
+- Phase 1 - correctness: the explicit `ide` setting was dead code (pipeline and fleet view
+  bypassed it); IDE versions compared as strings (2026.2 ranked above 2026.10, and with two
+  PhpStorm installs the older one won); GUI selection fed the substring matcher (selecting
+  `api` also indexed `api-billing`); pipeline-tail failures (state write, yaml extract/write,
+  VCS step) were swallowed; Settings baked `IJSI_*` env values into the saved file; the
+  PARITY 12 base-URL warning was missing.
+- Phase 2 - robustness: in-process + cross-process refresh lock (fd-lock on
+  `<cache>/refresh.lock`); `max_jobs` + `index_concurrency` (serial indexer default: the
+  JetBrains tool's shared-data-dir concurrency safety is unverified); cancel now kills the
+  running child and its process group (CLI Ctrl-C = graceful cancel); `publish` owns the
+  `.needs_upload` lifecycle; doctor probes git and reports the per-ecosystem IDE selection.
+- Phase 3 - fleet fit: `repos_include`/`repos_exclude` wildcard filters everywhere;
+  `composer_args` (e.g. `--ignore-platform-reqs`) + unchanged-lock install skip;
+  configurable PR branch/title/body with `{branch}` templating.
+- Phase 4 - hardening: S3 keys fed to the MinIO client on stdin (not argv).
+- Phase 5 - tests/CI: the promised sandbox pipeline harness as a Rust integration test;
+  macOS + Windows engine/CLI CI matrix.
+- Phase 6 - DX/docs: CLI `logs`, `config set`, `refresh --json`; persisted last-run rows +
+  per-repo index/force/forget actions + skip-upload toggle; CONSUMER.md, systemd timer
+  examples, and a doc-drift purge (modules that never existed, stale "arrives in M3" text).
 
 ### Session 1 — 2026-06-29
 

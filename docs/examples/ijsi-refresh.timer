@@ -1,0 +1,12 @@
+# Nightly trigger for ijsi-refresh.service (see the .service file for install steps).
+
+[Unit]
+Description=Nightly ijsi shared-index refresh
+
+[Timer]
+OnCalendar=*-*-* 03:00
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
