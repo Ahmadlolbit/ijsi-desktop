@@ -9,7 +9,7 @@ use crate::ecosystem::Ecosystem;
 use crate::error::Result;
 use crate::ide::{self, Ide};
 use crate::model::{Repo, RepoStatus};
-use crate::{fingerprint, git, scan};
+use crate::{fingerprint, git, last_run, scan};
 
 /// Evaluate one repository against the (already discovered) IDE list. Read-only: it resolves the
 /// branch and HEAD, picks the IDE for the repo's ecosystem, reads any stored fingerprint, and
@@ -37,6 +37,14 @@ pub fn evaluate(config: &Config, path: &Path, ides: &[Ide]) -> Repo {
         Err(e) => {
             repo.status = RepoStatus::Unknown;
             repo.message = Some(format!("status unknown (refresh to update): {e}"));
+        }
+    }
+
+    // Decorate with the persisted last-run outcome so log paths and PR links survive restarts.
+    if let Some(last) = last_run::read(config, &repo.id) {
+        repo.last_log_path = last.log_path;
+        if repo.message.is_none() {
+            repo.message = last.message;
         }
     }
     repo

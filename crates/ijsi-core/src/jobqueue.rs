@@ -23,7 +23,7 @@ use crate::ecosystem::Ecosystem;
 use crate::error::{CoreError, Result};
 use crate::ide::{self, Ide};
 use crate::model::RepoStatus;
-use crate::{deps, fingerprint, git, indexer, pr, proc, scan, upload};
+use crate::{deps, fingerprint, git, indexer, last_run, pr, proc, scan, upload};
 
 /// In-process refresh gate: two overlapping `run_refresh` calls (e.g. a double-triggered GUI
 /// command) must never run concurrently (PARITY 11).
@@ -337,6 +337,7 @@ fn run_one(
         });
     };
     let terminal = |status: RepoStatus, message: &str, log_path: Option<String>| {
+        last_run::write(config, &repo_id, status, message, log_path.as_deref());
         on_event(ProgressEvent {
             repo_id: repo_id.clone(),
             status,

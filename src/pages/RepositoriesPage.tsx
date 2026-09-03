@@ -29,6 +29,7 @@ export function RepositoriesPage() {
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [diffRepo, setDiffRepo] = useState<Repo | null>(null);
+  const [skipUpload, setSkipUpload] = useState(false);
 
   async function load() {
     setLoading(true);
@@ -70,7 +71,7 @@ export function RepositoriesPage() {
       );
     });
     try {
-      const s = await ipc.refresh(force, only);
+      const s = await ipc.refresh(force, only, skipUpload);
       setSummary(s);
       void ipc.notify(
         s.failed > 0 ? "ijsi refresh finished with failures" : "ijsi refresh complete",
@@ -107,6 +108,15 @@ export function RepositoriesPage() {
 
   const selectedNames = (repos ?? []).filter((r) => selected.has(r.id)).map((r) => r.name);
 
+  async function forgetRepo(r: Repo) {
+    try {
+      await ipc.resetRepoState(r.id);
+      await load();
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
   return (
     <div className="flex h-full flex-col">
       <header className="flex items-center justify-between border-b border-zinc-800 px-8 py-5">
@@ -129,6 +139,14 @@ export function RepositoriesPage() {
           {refreshing && (
             <Button onClick={() => void ipc.cancelRefresh()}>Cancel</Button>
           )}
+          <label className="flex items-center gap-1.5 text-xs text-zinc-400">
+            <input
+              type="checkbox"
+              checked={skipUpload}
+              onChange={(e) => setSkipUpload(e.currentTarget.checked)}
+            />
+            Skip upload
+          </label>
         </div>
       </header>
 
@@ -190,6 +208,7 @@ export function RepositoriesPage() {
                 <th className="px-3 py-2">Branch</th>
                 <th className="px-3 py-2">Type</th>
                 <th className="px-3 py-2">Status</th>
+                <th className="px-3 py-2 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -226,8 +245,36 @@ export function RepositoriesPage() {
                     {r.headShort ? `@${r.headShort}` : ""}
                   </td>
                   <td className="px-3 py-2.5 text-zinc-400">{ecoLabel(r.ecosystem)}</td>
-                  <td className="rounded-r-md px-3 py-2.5">
+                  <td className="px-3 py-2.5">
                     <StatusChip status={r.status} />
+                  </td>
+                  <td className="rounded-r-md px-3 py-2.5">
+                    <div className="flex justify-end gap-2 text-xs">
+                      <button
+                        disabled={refreshing}
+                        onClick={() => void startRefresh(false, [r.name])}
+                        className="text-zinc-500 hover:text-zinc-300 disabled:opacity-40"
+                        title="Index this repo now"
+                      >
+                        index
+                      </button>
+                      <button
+                        disabled={refreshing}
+                        onClick={() => void startRefresh(true, [r.name])}
+                        className="text-zinc-500 hover:text-zinc-300 disabled:opacity-40"
+                        title="Force re-index this repo"
+                      >
+                        force
+                      </button>
+                      <button
+                        disabled={refreshing}
+                        onClick={() => void forgetRepo(r)}
+                        className="text-zinc-500 hover:text-zinc-300 disabled:opacity-40"
+                        title="Forget the stored fingerprint"
+                      >
+                        forget
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

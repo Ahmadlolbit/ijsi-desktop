@@ -180,11 +180,12 @@ export const ipc = {
   scanRepos: () => invoke<Repo[]>("scan_repos"),
   runDoctor: () => invoke<Doctor>("run_doctor"),
   detectIdes: () => invoke<Ide[]>("detect_ides"),
-  refresh: (force: boolean, only?: string[]) =>
+  refresh: (force: boolean, only?: string[], noUpload?: boolean) =>
     invoke<RefreshSummary>("refresh", {
       force,
       only: only ?? null,
       onlyExact: only ? true : null,
+      noUpload: noUpload ?? null,
     }),
   cancelRefresh: () => invoke<void>("cancel_refresh"),
   listLogs: () => invoke<LogFile[]>("list_logs"),
@@ -207,6 +208,7 @@ export const ipc = {
   onInstallProgress: (cb: (line: string) => void) =>
     listen<string>("install:progress", (e) => cb(e.payload)),
   resetState: () => invoke<number>("reset_state"),
+  resetRepoState: (repoId: string) => invoke<void>("reset_repo_state", { repoId }),
   pruneLogs: (keep: number) => invoke<number>("prune_logs", { keep }),
   clearCache: () => invoke<void>("clear_cache"),
   notify: (title: string, body: string) => notify(title, body),

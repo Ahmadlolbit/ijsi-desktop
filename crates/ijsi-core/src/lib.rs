@@ -17,6 +17,7 @@ pub mod indexer;
 pub mod installer;
 pub mod intellij_yaml;
 pub mod jobqueue;
+pub mod last_run;
 pub mod logs;
 pub mod maintenance;
 pub mod model;
