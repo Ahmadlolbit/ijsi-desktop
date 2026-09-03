@@ -34,6 +34,9 @@ pub enum CoreError {
     NoHomeDir,
 
     #[error("{0}")]
+    Busy(String),
+
+    #[error("{0}")]
     Other(String),
 }
 
