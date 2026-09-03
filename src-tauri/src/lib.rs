@@ -85,12 +85,14 @@ async fn refresh(
     state: tauri::State<'_, CancelFlag>,
     force: bool,
     only: Option<Vec<String>>,
+    only_exact: Option<bool>,
     no_upload: Option<bool>,
 ) -> std::result::Result<RefreshSummary, String> {
     let config = Config::load().map_err(|e| e.to_string())?;
     let opts = RefreshOptions {
         force,
         only,
+        only_exact: only_exact.unwrap_or(false),
         no_upload: no_upload.unwrap_or(false),
     };
     let cancel = state.0.clone();

@@ -31,6 +31,10 @@ use crate::{deps, fingerprint, git, indexer, pr, proc, scan, upload};
 pub struct RefreshOptions {
     pub force: bool,
     pub only: Option<Vec<String>>,
+    /// Match `only` entries against the exact basename instead of the oracle's substring match.
+    /// The GUI's "index selected" sends exact names; without this, selecting "api" would also
+    /// index "api-billing".
+    pub only_exact: bool,
     pub no_upload: bool,
 }
 
@@ -78,15 +82,16 @@ impl RefreshSummary {
     }
 }
 
-/// True if the repo basename matches any name in `only` (exact or substring), porting `match_only`.
-/// Matching is on the basename only, never the full path.
-fn match_only(path: &Path, only: &[String]) -> bool {
+/// True if the repo basename matches any name in `only`. The oracle's `match_only` accepts exact
+/// or substring matches; `exact` restricts to exact basenames (used by GUI selection). Matching is
+/// on the basename only, never the full path.
+fn match_only(path: &Path, only: &[String], exact: bool) -> bool {
     let base = path
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
     only.iter()
-        .any(|n| !n.is_empty() && (base == *n || base.contains(n.as_str())))
+        .any(|n| !n.is_empty() && (base == *n || (!exact && base.contains(n.as_str()))))
 }
 
 /// Run a refresh over all eligible repos with bounded concurrency. `cancel` lets a caller stop the
@@ -104,7 +109,7 @@ pub fn run_refresh(
     let ides = ide::discover(config);
     let mut paths = scan::discover_repo_paths(Path::new(&config.repos_dir))?;
     if let Some(only) = &opts.only {
-        paths.retain(|p| match_only(p, only));
+        paths.retain(|p| match_only(p, only, opts.only_exact));
     }
 
     let queue = Arc::new(Mutex::new(paths.into_iter().collect::<VecDeque<_>>()));
@@ -441,10 +446,18 @@ mod tests {
     #[test]
     fn match_only_uses_basename_exact_or_substring() {
         let p = PathBuf::from("/repos/api-billing");
-        assert!(match_only(&p, &["api-billing".to_string()]));
-        assert!(match_only(&p, &["billing".to_string()]));
-        assert!(!match_only(&p, &["orders".to_string()]));
-        assert!(!match_only(&p, &["".to_string()]));
+        assert!(match_only(&p, &["api-billing".to_string()], false));
+        assert!(match_only(&p, &["billing".to_string()], false));
+        assert!(!match_only(&p, &["orders".to_string()], false));
+        assert!(!match_only(&p, &["".to_string()], false));
+    }
+
+    #[test]
+    fn match_only_exact_never_matches_substrings() {
+        let p = PathBuf::from("/repos/api-billing");
+        assert!(match_only(&p, &["api-billing".to_string()], true));
+        assert!(!match_only(&p, &["api".to_string()], true));
+        assert!(!match_only(&p, &["billing".to_string()], true));
     }
 
     #[test]
