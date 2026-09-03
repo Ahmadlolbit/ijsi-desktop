@@ -204,6 +204,13 @@ fn reset_state() -> std::result::Result<usize, String> {
     maintenance::reset_all_state(&config).map_err(|e| e.to_string())
 }
 
+/// Forget one repo's stored fingerprint so the next refresh re-indexes it.
+#[tauri::command]
+fn reset_repo_state(repo_id: String) -> std::result::Result<(), String> {
+    let config = Config::load().map_err(|e| e.to_string())?;
+    maintenance::reset_repo_state(&config, &repo_id).map_err(|e| e.to_string())
+}
+
 /// Delete old run logs, keeping the newest `keep`; returns how many were removed.
 #[tauri::command]
 fn prune_logs(keep: usize) -> std::result::Result<usize, String> {
@@ -266,6 +273,7 @@ pub fn run() {
             installer_report,
             install_tool,
             reset_state,
+            reset_repo_state,
             prune_logs,
             clear_cache
         ])
