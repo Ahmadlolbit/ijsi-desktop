@@ -64,9 +64,15 @@ export interface Ide {
   build: string;
 }
 
+export interface IdeSelection {
+  ecosystem: string;
+  ide: string | null;
+}
+
 export interface Doctor {
   tools: ToolStatus[];
   ides: Ide[];
+  ideSelection: IdeSelection[];
   reposDir: string;
   reposDirExists: boolean;
   repoCount: number;

@@ -7,9 +7,18 @@ use std::process::Command;
 use serde::Serialize;
 
 use crate::config::Config;
+use crate::ecosystem::Ecosystem;
 use crate::ide::{self, Ide};
 use crate::scan;
 use crate::tools::{self, ToolStatus};
+
+/// Which IDE the pipeline would use for one ecosystem present in the fleet.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdeSelection {
+    pub ecosystem: String,
+    pub ide: Option<String>,
+}
 
 /// Aggregate health report.
 #[derive(Debug, Clone, Serialize)]
@@ -19,6 +28,9 @@ pub struct Doctor {
     pub tools: Vec<ToolStatus>,
     /// Installed JetBrains IDEs.
     pub ides: Vec<Ide>,
+    /// The IDE the pipeline would pick per ecosystem found in the fleet - this is where an
+    /// unexpected pick (two installs of one IDE, an ignored explicit path) becomes visible.
+    pub ide_selection: Vec<IdeSelection>,
     pub repos_dir: String,
     pub repos_dir_exists: bool,
     pub repo_count: usize,
@@ -104,9 +116,25 @@ pub fn run(config: &Config) -> Doctor {
 
     let repos_dir = config.repos_dir.clone();
     let repos_dir_exists = Path::new(&repos_dir).is_dir();
-    let repo_count = scan::discover_repo_paths(Path::new(&repos_dir))
-        .map(|v| v.len())
-        .unwrap_or(0);
+    let repo_paths = scan::discover_repo_paths(Path::new(&repos_dir)).unwrap_or_default();
+    let repo_count = repo_paths.len();
+
+    let mut ecosystems: Vec<Ecosystem> = repo_paths.iter().map(|p| Ecosystem::detect(p)).collect();
+    ecosystems.sort_by_key(|e| e.label());
+    ecosystems.dedup();
+    let ide_selection = ecosystems
+        .into_iter()
+        .map(|e| IdeSelection {
+            ecosystem: e.label().to_string(),
+            ide: ide::choose(config, &ides, e).map(|i| {
+                if i.build.is_empty() {
+                    format!("{} {} at {}", i.name, i.version, i.home)
+                } else {
+                    format!("{} {} (build {}) at {}", i.name, i.version, i.build, i.home)
+                }
+            }),
+        })
+        .collect();
 
     let minio = tools::minio_client(config);
     let client_found = minio.is_some();
@@ -119,6 +147,7 @@ pub fn run(config: &Config) -> Doctor {
     Doctor {
         tools: tool_list,
         ides,
+        ide_selection,
         repos_dir,
         repos_dir_exists,
         repo_count,

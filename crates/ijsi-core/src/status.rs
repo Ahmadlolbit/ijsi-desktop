@@ -25,7 +25,8 @@ pub fn evaluate(config: &Config, path: &Path, ides: &[Ide]) -> Repo {
     repo.head_short = git::head_short(path);
     repo.fingerprint = fingerprint::read_stored(config, &repo.id);
 
-    let ide_home: Option<PathBuf> = ide::select(ides, ecosystem).map(|i| PathBuf::from(&i.home));
+    let ide_home: Option<PathBuf> =
+        ide::choose(config, ides, ecosystem).map(|i| PathBuf::from(&i.home));
     if ide_home.is_none() {
         repo.message = Some("no JetBrains IDE detected".to_string());
     }

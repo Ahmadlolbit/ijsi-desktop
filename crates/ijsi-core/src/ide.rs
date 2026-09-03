@@ -163,25 +163,41 @@ fn preferred_codes(ecosystem: Ecosystem) -> &'static [&'static str] {
     }
 }
 
-/// Choose the best IDE for an ecosystem: the highest-preference product code present, else the
-/// newest available IDE.
+/// Numeric-aware key for comparing marketing versions, so "2026.10.1" ranks above "2026.2.1"
+/// (the oracle used `sort -V`; a plain string compare gets multi-digit components wrong).
+fn version_key(v: &str) -> Vec<u64> {
+    v.split(|c: char| !c.is_ascii_digit())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.parse().unwrap_or(0))
+        .collect()
+}
+
+/// Choose the best IDE for an ecosystem: the newest install of the highest-preference product
+/// code present, else the newest available IDE.
 pub fn select(ides: &[Ide], ecosystem: Ecosystem) -> Option<&Ide> {
     for code in preferred_codes(ecosystem) {
-        if let Some(ide) = ides.iter().find(|i| i.product_code == *code) {
+        let newest = ides
+            .iter()
+            .filter(|i| i.product_code == *code)
+            .max_by_key(|i| version_key(&i.version));
+        if let Some(ide) = newest {
             return Some(ide);
         }
     }
-    ides.iter().max_by(|a, b| a.version.cmp(&b.version))
+    ides.iter().max_by_key(|i| version_key(&i.version))
 }
 
-/// Resolve the IDE to use for an ecosystem. An explicit `ide` path in config wins (mirroring the
-/// oracle's "explicit path wins"); otherwise auto-detect and select by ecosystem.
-pub fn resolve_for(config: &Config, ecosystem: Ecosystem) -> Option<Ide> {
+/// The IDE the pipeline must use for a repo. An explicit `ide` path in config wins (PARITY 2,
+/// "explicit path wins"); otherwise pick from the already-discovered list by ecosystem. This is
+/// the single selection point shared by the refresh pipeline, the fleet view, and the doctor.
+pub fn choose(config: &Config, ides: &[Ide], ecosystem: Ecosystem) -> Option<Ide> {
     if config.ide != "auto" && !config.ide.is_empty() {
         let home = PathBuf::from(&config.ide);
         let pinfo = home.join("product-info.json");
         if pinfo.is_file() {
-            return parse_ide(&home, &pinfo);
+            if let Some(ide) = parse_ide(&home, &pinfo) {
+                return Some(ide);
+            }
         }
         // Honour the explicit path even without product-info (index time validates it).
         return Some(Ide {
@@ -192,7 +208,12 @@ pub fn resolve_for(config: &Config, ecosystem: Ecosystem) -> Option<Ide> {
             build: String::new(),
         });
     }
-    select(&discover(config), ecosystem).cloned()
+    select(ides, ecosystem).cloned()
+}
+
+/// Resolve the IDE to use for an ecosystem, discovering installs first.
+pub fn resolve_for(config: &Config, ecosystem: Ecosystem) -> Option<Ide> {
+    choose(config, &discover(config), ecosystem)
 }
 
 /// Resolve a global default IDE (no ecosystem preference).
@@ -229,6 +250,47 @@ mod tests {
         let ps = ides.iter().find(|i| i.product_code == "PS").unwrap();
         assert_eq!(ps.name, "PhpStorm");
         assert_eq!(ps.version, "2026.1.3");
+    }
+
+    #[test]
+    fn version_key_orders_multi_digit_components_numerically() {
+        assert!(version_key("2026.10.1") > version_key("2026.2.1"));
+        assert!(version_key("2026.2.3") > version_key("2026.2.1"));
+        assert_eq!(version_key("2026.1"), vec![2026, 1]);
+    }
+
+    #[test]
+    fn select_picks_the_newest_install_of_the_preferred_code() {
+        let mk = |version: &str, home: &str| Ide {
+            home: home.into(),
+            name: "PhpStorm".into(),
+            version: version.into(),
+            product_code: "PS".into(),
+            build: String::new(),
+        };
+        let ides = vec![mk("2026.2.1", "/ps-old"), mk("2026.2.3", "/ps-new")];
+        assert_eq!(select(&ides, Ecosystem::Php).unwrap().home, "/ps-new");
+    }
+
+    #[test]
+    fn choose_prefers_the_explicit_config_path_over_detection() {
+        let d = tempdir().unwrap();
+        let home = write_ide(d.path(), "custom", "IntelliJ IDEA", "IU", "2026.1.0");
+        let detected = vec![Ide {
+            home: "/detected".into(),
+            name: "PhpStorm".into(),
+            version: "2026.2.3".into(),
+            product_code: "PS".into(),
+            build: String::new(),
+        }];
+        let mut config = Config::defaults().unwrap();
+        config.ide = home.to_string_lossy().into_owned();
+        let ide = choose(&config, &detected, Ecosystem::Php).unwrap();
+        assert_eq!(ide.product_code, "IU", "explicit path wins over detection");
+
+        config.ide = "auto".into();
+        let ide = choose(&config, &detected, Ecosystem::Php).unwrap();
+        assert_eq!(ide.home, "/detected");
     }
 
     #[test]
