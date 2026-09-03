@@ -278,13 +278,25 @@ fn run_one(
         return Outcome::Skipped;
     }
 
-    // 3) resolve the IDE (must exist with a product-info.json to index)
-    let ide = ide::select(ides, ecosystem);
+    // 3) resolve the IDE: explicit config path wins, else by ecosystem (PARITY 2). It must
+    // carry a product-info.json to index.
+    let ide = ide::choose(config, ides, ecosystem);
     let ide_home = match ide {
         Some(i) if Path::new(&i.home).join("product-info.json").is_file() => {
             std::path::PathBuf::from(&i.home)
         }
-        _ => {
+        Some(i) => {
+            terminal(
+                RepoStatus::Skipped,
+                &format!(
+                    "IDE at {} has no product-info.json - check the ide setting",
+                    i.home
+                ),
+                None,
+            );
+            return Outcome::Skipped;
+        }
+        None => {
             terminal(
                 RepoStatus::Skipped,
                 "no JetBrains IDE found for this project",

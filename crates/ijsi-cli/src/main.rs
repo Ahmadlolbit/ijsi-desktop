@@ -382,6 +382,17 @@ fn cmd_check() {
         }
     }
 
+    if !d.ide_selection.is_empty() {
+        println!("\nIDE selection (per fleet ecosystem):");
+        for s in &d.ide_selection {
+            println!(
+                "  {:<11} -> {}",
+                s.ecosystem,
+                s.ide.as_deref().unwrap_or("none usable")
+            );
+        }
+    }
+
     println!("\nRepositories:");
     println!(
         "  folder:           {} ({})",

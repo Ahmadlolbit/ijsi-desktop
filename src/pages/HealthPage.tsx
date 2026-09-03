@@ -80,6 +80,21 @@ export function HealthPage() {
                     </div>
                   ))
                 )}
+                {doctor.ideSelection.length > 0 && (
+                  <div className="border-t border-zinc-800 pt-2">
+                    <div className="mb-1 text-xs uppercase tracking-wide text-zinc-500">
+                      Selected for indexing
+                    </div>
+                    {doctor.ideSelection.map((s) => (
+                      <div key={s.ecosystem} className="flex justify-between gap-3 text-sm">
+                        <span className="text-zinc-400">{s.ecosystem}</span>
+                        <span className={s.ide ? "text-right text-zinc-300" : "text-red-300"}>
+                          {s.ide ?? "none usable"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </CardBody>
             </Card>
 
