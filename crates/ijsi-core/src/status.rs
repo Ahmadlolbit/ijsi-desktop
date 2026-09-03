@@ -46,7 +46,7 @@ pub fn evaluate(config: &Config, path: &Path, ides: &[Ide]) -> Repo {
 /// across all rows (avoiding a filesystem walk per repo).
 pub fn fleet(config: &Config) -> Result<Vec<Repo>> {
     let ides = ide::discover(config);
-    let paths = scan::discover_repo_paths(Path::new(&config.repos_dir))?;
+    let paths = scan::discover_filtered(config)?;
     Ok(paths.iter().map(|p| evaluate(config, p, &ides)).collect())
 }
 

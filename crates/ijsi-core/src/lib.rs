@@ -34,7 +34,7 @@ pub use error::{CoreError, Result};
 pub use ide::Ide;
 pub use jobqueue::{run_refresh, ProgressEvent, RefreshOptions, RefreshSummary};
 pub use model::{Repo, RepoStatus};
-pub use scan::{discover_repo_paths, is_repo, repo_id, scan};
+pub use scan::{discover_filtered, discover_repo_paths, is_repo, repo_id, scan};
 pub use status::{evaluate, fleet};
 
 /// Version of the engine crate (mirrors the workspace version).

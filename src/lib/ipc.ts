@@ -103,6 +103,8 @@ export interface Config {
   publicBaseUrl: string;
   maxJobs: number;
   indexConcurrency: number;
+  reposInclude: string[];
+  reposExclude: string[];
 }
 
 export interface RefreshSummary {

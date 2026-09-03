@@ -85,6 +85,13 @@ pub struct Config {
     /// the default is 1 (serial, matching the oracle). 0 = unlimited.
     #[serde(default = "default_index_concurrency")]
     pub index_concurrency: u32,
+    /// Only repo basenames matching one of these patterns (exact, or `*` wildcards) are managed.
+    /// Empty = every discovered repo. Lets a mixed projects folder host the fleet safely.
+    #[serde(default)]
+    pub repos_include: Vec<String>,
+    /// Repo basenames matching any of these patterns are never managed. Applied after include.
+    #[serde(default)]
+    pub repos_exclude: Vec<String>,
 }
 
 fn default_index_concurrency() -> u32 {
@@ -112,6 +119,8 @@ pub struct PartialConfig {
     pub public_base_url: Option<String>,
     pub max_jobs: Option<u32>,
     pub index_concurrency: Option<u32>,
+    pub repos_include: Option<Vec<String>>,
+    pub repos_exclude: Option<Vec<String>>,
 }
 
 fn home_dir() -> Result<PathBuf> {
@@ -155,6 +164,8 @@ impl Config {
             public_base_url: String::new(),
             max_jobs: 0,
             index_concurrency: 1,
+            repos_include: Vec::new(),
+            repos_exclude: Vec::new(),
         })
     }
 
@@ -207,6 +218,12 @@ impl Config {
         }
         if let Some(v) = p.index_concurrency {
             self.index_concurrency = v;
+        }
+        if let Some(v) = &p.repos_include {
+            self.repos_include = v.clone();
+        }
+        if let Some(v) = &p.repos_exclude {
+            self.repos_exclude = v.clone();
         }
     }
 
@@ -404,6 +421,8 @@ impl PartialConfig {
             public_base_url: g("IJSI_PUBLIC_BASE_URL"),
             max_jobs: g("IJSI_MAX_JOBS").and_then(|s| s.parse().ok()),
             index_concurrency: g("IJSI_INDEX_CONCURRENCY").and_then(|s| s.parse().ok()),
+            repos_include: g("IJSI_REPOS_INCLUDE").map(|s| csv_list(&s)),
+            repos_exclude: g("IJSI_REPOS_EXCLUDE").map(|s| csv_list(&s)),
         }
     }
 
@@ -465,6 +484,14 @@ impl PartialConfig {
     }
 }
 
+/// Split a comma-separated env value into trimmed, non-empty entries.
+fn csv_list(s: &str) -> Vec<String> {
+    s.split(',')
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .collect()
+}
+
 fn read_file_partial(path: &Path) -> Result<PartialConfig> {
     match std::fs::read_to_string(path) {
         Ok(s) => Ok(toml::from_str(&s)?),
@@ -498,6 +525,8 @@ mod tests {
             public_base_url: String::new(),
             max_jobs: 0,
             index_concurrency: 1,
+            repos_include: Vec::new(),
+            repos_exclude: Vec::new(),
         }
     }
 

@@ -117,7 +117,7 @@ pub fn run(config: &Config) -> Doctor {
 
     let repos_dir = config.repos_dir.clone();
     let repos_dir_exists = Path::new(&repos_dir).is_dir();
-    let repo_paths = scan::discover_repo_paths(Path::new(&repos_dir)).unwrap_or_default();
+    let repo_paths = scan::discover_filtered(config).unwrap_or_default();
     let repo_count = repo_paths.len();
 
     let mut ecosystems: Vec<Ecosystem> = repo_paths.iter().map(|p| Ecosystem::detect(p)).collect();

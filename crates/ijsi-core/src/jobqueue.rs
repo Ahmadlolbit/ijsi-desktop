@@ -178,7 +178,7 @@ pub fn run_refresh(
     })?;
 
     let ides = ide::discover(config);
-    let mut paths = scan::discover_repo_paths(Path::new(&config.repos_dir))?;
+    let mut paths = scan::discover_filtered(config)?;
     if let Some(only) = &opts.only {
         paths.retain(|p| match_only(p, only, opts.only_exact));
     }
