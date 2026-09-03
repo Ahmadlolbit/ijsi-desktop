@@ -3,7 +3,9 @@
 //! committed lock before indexing. The PHP path reproduces the oracle exactly; the others are
 //! sensible baselines that honour the lockfile where one exists.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
 
 use crate::config::Config;
 use crate::ecosystem::Ecosystem;
@@ -31,16 +33,21 @@ pub fn install_command(
 ) -> Option<InstallCommand> {
     let exists = |name: &str| repo.join(name).exists();
     match ecosystem {
-        // Exact parity with the oracle.
-        Ecosystem::Php => Some(cmd(
-            &config.composer,
-            &[
-                "install",
-                "--no-interaction",
-                "--no-progress",
-                "--prefer-dist",
-            ],
-        )),
+        // Exact parity with the oracle, plus any configured extra flags.
+        Ecosystem::Php => {
+            let mut c = cmd(
+                &config.composer,
+                &[
+                    "install",
+                    "--no-interaction",
+                    "--no-progress",
+                    "--prefer-dist",
+                ],
+            );
+            c.args
+                .extend(config.composer_args.split_whitespace().map(String::from));
+            Some(c)
+        }
         Ecosystem::JavaScript => {
             if exists("pnpm-lock.yaml") {
                 Some(cmd("pnpm", &["install", "--frozen-lockfile"]))
@@ -73,6 +80,55 @@ pub fn install_command(
     }
 }
 
+/// Where a stored dependency-state hash lives: `<state_dir>/<repo_id>.deps.sha256`.
+pub fn state_file(config: &Config, repo_id: &str) -> PathBuf {
+    config.state_dir().join(format!("{repo_id}.deps.sha256"))
+}
+
+/// The directory an install produces, per ecosystem, when there is a local one to check.
+fn artifact_dir(ecosystem: Ecosystem) -> Option<&'static str> {
+    match ecosystem {
+        Ecosystem::Php => Some("vendor"),
+        Ecosystem::JavaScript => Some("node_modules"),
+        _ => None,
+    }
+}
+
+/// Hash of the ecosystem's dependency files (lock then manifest contents), or `None` when none
+/// exist. Stored after a successful install so an unchanged lock can skip the next install.
+pub fn dependency_state_hash(repo: &Path, ecosystem: Ecosystem) -> Option<String> {
+    let mut hasher = Sha256::new();
+    let mut any = false;
+    for f in ecosystem.dependency_files() {
+        if let Ok(bytes) = std::fs::read(repo.join(f)) {
+            hasher.update(&bytes);
+            any = true;
+        }
+    }
+    any.then(|| hex::encode(hasher.finalize()))
+}
+
+/// Whether the last successful install is still valid: the ecosystem has a local artifact dir
+/// that exists, and the stored hash equals the current dependency-file hash. Conservative:
+/// anything missing means "install again".
+pub fn artifacts_fresh(
+    repo: &Path,
+    ecosystem: Ecosystem,
+    state_file: &Path,
+    current_hash: Option<&str>,
+) -> bool {
+    let Some(dir) = artifact_dir(ecosystem) else {
+        return false;
+    };
+    if !repo.join(dir).is_dir() {
+        return false;
+    }
+    let (Some(current), Ok(stored)) = (current_hash, std::fs::read_to_string(state_file)) else {
+        return false;
+    };
+    stored.trim() == current
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,6 +149,56 @@ mod tests {
                 "--no-progress",
                 "--prefer-dist"
             ]
+        );
+    }
+
+    #[test]
+    fn composer_args_are_appended() {
+        let mut c = Config::defaults().unwrap();
+        c.composer_args = "--ignore-platform-reqs --no-scripts".into();
+        let d = tempdir().unwrap();
+        let cmd = install_command(&c, d.path(), Ecosystem::Php).unwrap();
+        assert_eq!(
+            cmd.args,
+            vec![
+                "install",
+                "--no-interaction",
+                "--no-progress",
+                "--prefer-dist",
+                "--ignore-platform-reqs",
+                "--no-scripts"
+            ]
+        );
+    }
+
+    #[test]
+    fn artifacts_fresh_requires_dir_and_matching_hash() {
+        let d = tempdir().unwrap();
+        let repo = d.path();
+        fs::write(repo.join("composer.json"), b"{}").unwrap();
+        fs::write(repo.join("composer.lock"), b"{\"v\":1}").unwrap();
+        let state = d.path().join("deps.sha256");
+        let hash = dependency_state_hash(repo, Ecosystem::Php).unwrap();
+
+        assert!(
+            !artifacts_fresh(repo, Ecosystem::Php, &state, Some(&hash)),
+            "no vendor dir yet"
+        );
+
+        fs::create_dir_all(repo.join("vendor")).unwrap();
+        assert!(
+            !artifacts_fresh(repo, Ecosystem::Php, &state, Some(&hash)),
+            "no stored hash yet"
+        );
+
+        fs::write(&state, &hash).unwrap();
+        assert!(artifacts_fresh(repo, Ecosystem::Php, &state, Some(&hash)));
+
+        fs::write(repo.join("composer.lock"), b"{\"v\":2}").unwrap();
+        let changed = dependency_state_hash(repo, Ecosystem::Php).unwrap();
+        assert!(
+            !artifacts_fresh(repo, Ecosystem::Php, &state, Some(&changed)),
+            "a lock change invalidates the stored install"
         );
     }
 

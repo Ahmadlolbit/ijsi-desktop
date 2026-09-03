@@ -59,6 +59,11 @@ pub struct Config {
     pub mc: String,
     /// The Composer command (PHP ecosystem). Other ecosystems resolve their own tools.
     pub composer: String,
+    /// Extra whitespace-separated flags appended to `composer install` (e.g.
+    /// `--ignore-platform-reqs` when the host PHP lacks an extension the code only needs at
+    /// runtime - indexing does not).
+    #[serde(default)]
+    pub composer_args: String,
     /// JetBrains Toolbox apps directory used by IDE auto-detection.
     pub toolbox_apps: String,
     /// IDE install dir, or `auto` to detect. Generalizes the oracle's `PHPSTORM_IDE`.
@@ -108,6 +113,7 @@ pub struct PartialConfig {
     pub cli: Option<String>,
     pub mc: Option<String>,
     pub composer: Option<String>,
+    pub composer_args: Option<String>,
     pub toolbox_apps: Option<String>,
     pub ide: Option<String>,
     pub default_branch: Option<String>,
@@ -153,6 +159,7 @@ impl Config {
             cli: "ij-shared-indexes-tool-cli".into(),
             mc: "mc".into(),
             composer: "composer".into(),
+            composer_args: String::new(),
             toolbox_apps: join_str(&home, ".local/share/JetBrains/Toolbox/apps"),
             ide: "auto".into(),
             default_branch: String::new(),
@@ -185,6 +192,9 @@ impl Config {
         }
         if let Some(v) = &p.composer {
             self.composer = v.clone();
+        }
+        if let Some(v) = &p.composer_args {
+            self.composer_args = v.clone();
         }
         if let Some(v) = &p.toolbox_apps {
             self.toolbox_apps = v.clone();
@@ -409,6 +419,7 @@ impl PartialConfig {
             cli: g("IJSI_CLI"),
             mc: g("IJSI_MC"),
             composer: g("IJSI_COMPOSER"),
+            composer_args: g("IJSI_COMPOSER_ARGS"),
             toolbox_apps: g("IJSI_TOOLBOX_APPS"),
             // Accept the generalized IJSI_IDE, falling back to the oracle's IJSI_PHPSTORM_IDE.
             ide: g("IJSI_IDE").or_else(|| g("IJSI_PHPSTORM_IDE")),
@@ -514,6 +525,7 @@ mod tests {
             cli: "ij-shared-indexes-tool-cli".into(),
             mc: "mc".into(),
             composer: "composer".into(),
+            composer_args: String::new(),
             toolbox_apps: "/tb".into(),
             ide: "auto".into(),
             default_branch: String::new(),

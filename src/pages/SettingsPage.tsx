@@ -36,6 +36,11 @@ const FIELDS: { key: StringField; label: string; hint?: string }[] = [
   { key: "defaultBranch", label: "Default branch", hint: "blank = auto-detect" },
   { key: "cli", label: "Indexer CLI" },
   { key: "composer", label: "Composer command" },
+  {
+    key: "composerArgs",
+    label: "Extra composer flags",
+    hint: "appended to composer install, e.g. --ignore-platform-reqs",
+  },
   { key: "mc", label: "MinIO client", hint: "mc or mcli" },
   { key: "cacheDir", label: "Cache folder" },
   { key: "toolboxApps", label: "Toolbox apps folder" },

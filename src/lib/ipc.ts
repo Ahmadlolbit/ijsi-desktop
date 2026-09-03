@@ -92,6 +92,7 @@ export interface Config {
   cli: string;
   mc: string;
   composer: string;
+  composerArgs: string;
   toolboxApps: string;
   ide: string;
   defaultBranch: string;
