@@ -36,10 +36,12 @@ fn app_info() -> AppInfo {
     }
 }
 
-/// Load the effective configuration (defaults < file < env).
+/// Load the configuration for editing: defaults + file, without the `IJSI_*` env layer, so a
+/// Save never persists session-scoped env overrides. Behavior paths (scan/refresh/doctor) keep
+/// using the effective `Config::load`.
 #[tauri::command]
 fn get_config() -> std::result::Result<Config, String> {
-    Config::load().map_err(|e| e.to_string())
+    Config::load_file_layer().map_err(|e| e.to_string())
 }
 
 /// Persist the configuration to the TOML file.
