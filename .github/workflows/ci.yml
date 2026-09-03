@@ -7,6 +7,32 @@ on:
     branches: [main]
 
 jobs:
+  # The engine and CLI are the correctness-critical, cross-platform surface. Until this job
+  # existed, macOS and Windows were only ever compiled by the release workflow on a tag - a
+  # platform break could sit unnoticed until release day. The full Tauri app still builds on
+  # Linux below (and per-OS in the release workflow).
+  engine-cli:
+    name: Engine and CLI (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy (engine + CLI)
+        run: cargo clippy -p ijsi-core -p ijsi-cli --all-targets
+
+      - name: Tests (engine + CLI)
+        run: cargo test -p ijsi-core -p ijsi-cli
+
   build-test:
     name: Build and test (Linux)
     runs-on: ubuntu-latest
