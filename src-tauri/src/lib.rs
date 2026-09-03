@@ -150,13 +150,9 @@ fn s3_test() -> std::result::Result<String, String> {
 async fn s3_sync(app: tauri::AppHandle) -> std::result::Result<(), String> {
     let config = Config::load().map_err(|e| e.to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
-        let res = upload::publish(&config, |line| {
+        upload::publish(&config, |line| {
             let _ = app.emit("upload:progress", line.to_string());
-        });
-        if res.is_ok() {
-            let _ = std::fs::remove_file(config.needs_upload_marker());
-        }
-        res
+        })
     })
     .await
     .map_err(|e| e.to_string())?

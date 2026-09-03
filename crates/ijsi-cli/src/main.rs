@@ -249,7 +249,6 @@ fn cmd_s3(args: &[String]) {
         "login" => cmd_s3_login(config),
         "sync" | "publish" => match upload::publish(&config, |l| println!("{l}")) {
             Ok(()) => {
-                let _ = std::fs::remove_file(config.needs_upload_marker());
                 println!("Upload complete.");
             }
             Err(e) => {

@@ -289,7 +289,6 @@ fn run_upload(
 
     match result {
         Ok(()) => {
-            let _ = std::fs::remove_file(config.needs_upload_marker());
             on_event(ProgressEvent {
                 repo_id: "upload".to_string(),
                 status: RepoStatus::UpToDate,
