@@ -25,7 +25,7 @@ fn main() {
         Some("prune-logs") => cmd_prune_logs(args.get(1).map(String::as_str)),
         Some("clear-cache") => cmd_clear_cache(),
         Some("check") | Some("doctor") => cmd_check(),
-        Some("config") => cmd_config(args.get(1).map(String::as_str)),
+        Some("config") => cmd_config(&args[1..]),
         Some("help") | Some("--help") | Some("-h") | None => print_usage(),
         Some(other) => {
             eprintln!("ijsi: unknown command: {other}\n");
@@ -412,8 +412,8 @@ fn cmd_check() {
     println!("\nCache:  {}", d.cache_dir);
 }
 
-fn cmd_config(sub: Option<&str>) {
-    match sub.unwrap_or("show") {
+fn cmd_config(args: &[String]) {
+    match args.first().map(String::as_str).unwrap_or("show") {
         "path" => match Config::config_file_path() {
             Ok(p) => println!("{}", p.display()),
             Err(e) => {
@@ -421,6 +421,19 @@ fn cmd_config(sub: Option<&str>) {
                 std::process::exit(1);
             }
         },
+        "import-bash" => {
+            let explicit = args.get(1).map(std::path::PathBuf::from);
+            match Config::import_bash(explicit.as_deref()) {
+                Ok((_, from)) => {
+                    println!("Imported the bash tool's config from {}", from.display());
+                    println!("Review the result with: ijsi config show");
+                }
+                Err(e) => {
+                    eprintln!("import-bash: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         "show" | "" => {
             let c = load();
             println!(
@@ -478,7 +491,7 @@ fn cmd_config(sub: Option<&str>) {
         }
         other => {
             eprintln!("config: unknown subcommand: {other}");
-            eprintln!("usage: ijsi config [show|path]");
+            eprintln!("usage: ijsi config [show|path|import-bash [file]]");
             std::process::exit(1);
         }
     }
@@ -498,7 +511,7 @@ fn print_usage() {
          ijsi prune-logs [keep]   Delete old logs, keep newest <keep> (default 100)\n  \
          ijsi clear-cache     Remove the whole cache directory\n  \
          ijsi check | doctor  Tools, IDEs, repos, and MinIO readiness\n  \
-         ijsi config [show|path]  Show resolved config or its file path\n  \
+         ijsi config [show|path|import-bash [file]]  Show config, its path, or import the bash tool's config\n  \
          ijsi version         Print version\n  \
          ijsi help            This help\n\n\
          The intellij.yaml PR flow arrives with a later milestone.",

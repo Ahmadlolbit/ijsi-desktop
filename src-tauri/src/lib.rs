@@ -48,6 +48,14 @@ fn set_config(config: Config) -> std::result::Result<(), String> {
     config.save().map_err(|e| e.to_string())
 }
 
+/// Import the bash tool's config file into the native config and return the result.
+#[tauri::command]
+fn import_bash_config() -> std::result::Result<Config, String> {
+    Config::import_bash(None)
+        .map(|(c, _)| c)
+        .map_err(|e| e.to_string())
+}
+
 /// Discover and evaluate every repository under `repos_dir` (read-only fleet view).
 #[tauri::command]
 fn scan_repos() -> std::result::Result<Vec<Repo>, String> {
@@ -242,6 +250,7 @@ pub fn run() {
             cancel_refresh,
             get_config,
             set_config,
+            import_bash_config,
             scan_repos,
             run_doctor,
             detect_ides,

@@ -135,6 +135,28 @@ export function SettingsPage() {
             </div>
 
             <div className="border-t border-zinc-800 pt-5">
+              <div className="mb-2 text-sm font-medium text-zinc-300">Import</div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  disabled={maintBusy}
+                  onClick={() =>
+                    void runMaint(async () => {
+                      const imported = await ipc.importBashConfig();
+                      setConfig(imported);
+                      setSaved(true);
+                      return "Imported the bash tool's config.";
+                    })
+                  }
+                >
+                  Import bash tool config
+                </Button>
+                <span className="text-xs text-zinc-600">
+                  Reads ~/.config/ijsi/config and overlays it onto these settings.
+                </span>
+              </div>
+            </div>
+
+            <div className="border-t border-zinc-800 pt-5">
               <div className="mb-2 text-sm font-medium text-zinc-300">Maintenance</div>
               <div className="flex flex-wrap gap-2">
                 <Button

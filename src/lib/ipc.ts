@@ -162,6 +162,7 @@ export const ipc = {
   appInfo: () => invoke<AppInfo>("app_info"),
   getConfig: () => invoke<Config>("get_config"),
   setConfig: (config: Config) => invoke<void>("set_config", { config }),
+  importBashConfig: () => invoke<Config>("import_bash_config"),
   scanRepos: () => invoke<Repo[]>("scan_repos"),
   runDoctor: () => invoke<Doctor>("run_doctor"),
   detectIdes: () => invoke<Ide[]>("detect_ides"),
