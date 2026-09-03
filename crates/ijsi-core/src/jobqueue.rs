@@ -2,12 +2,10 @@
 //!
 //! Unlike the serial bash tool, repos run in parallel with bounded concurrency
 //! (`max(1, cpus - 2)`). Each repo goes through fetch -> fast-forward -> fingerprint gate ->
-//! dependency install -> index -> write state + mark needs_upload. A failed phase marks that repo
-//! and stops only its pipeline; the others continue. Progress is reported through a `ProgressEvent`
-//! callback so the CLI can print and the GUI can stream live updates.
-//!
-//! intellij.yaml extraction/PR (M4) and the actual MinIO upload (M3) are deliberately not here yet;
-//! this milestone stops after a successful index marks the repo up to date and pending upload.
+//! dependency install -> index -> write state + mark needs_upload -> intellij.yaml merge + VCS
+//! handling. After all repos, a single MinIO upload publishes the generated indexes. A failed
+//! phase marks that repo and stops only its pipeline; the others continue. Progress is reported
+//! through a `ProgressEvent` callback so the CLI can print and the GUI can stream live updates.
 
 use std::collections::VecDeque;
 use std::fs::{self, File};
@@ -414,23 +412,57 @@ fn run_one(
         return Outcome::Failed;
     }
 
-    // 8) record state + mark needs_upload (cleared only after a successful upload)
-    let _ = fs::write(fingerprint::state_file(config, &repo_id), &fp);
+    // 8) record state + mark needs_upload (cleared only after a successful upload). A failed
+    // state write is not fatal but must be visible: it means a needless re-index on every run.
+    let mut final_msg = String::from("indexed (pending upload)");
+    if let Err(e) = fs::write(fingerprint::state_file(config, &repo_id), &fp) {
+        final_msg.push_str(&format!(
+            "; WARNING: could not store the fingerprint ({e}) - this repo will re-index every run"
+        ));
+    }
     let _ = File::create(config.needs_upload_marker());
 
-    // 9) intellij.yaml: extract from the log, merge, and land per the VCS mode.
-    let mut final_msg = String::from("indexed (pending upload)");
-    if let Ok(log_text) = std::fs::read_to_string(&log_path) {
-        if let Ok(true) = pr::write_merged(path, &log_text) {
-            if let Ok(Some(res)) = pr::handle(config, path, &repo_id, &branch) {
-                final_msg.push_str("; ");
-                final_msg.push_str(&res.message);
-                if let Some(url) = res.url {
-                    final_msg.push_str(" (");
-                    final_msg.push_str(&url);
-                    final_msg.push(')');
+    // 9) intellij.yaml: extract from the log, merge, and land per the VCS mode. Every failure in
+    // this tail is non-fatal (the index is valid) but is surfaced in the terminal message.
+    match std::fs::read_to_string(&log_path) {
+        Ok(log_text) => match pr::write_merged(path, &log_text) {
+            Ok(true) => {
+                // The oracle warns when the generated file does not reference the public base
+                // URL - the IDE would download from the wrong place (PARITY 12).
+                if let Some(base) = config.public_base_url() {
+                    let references_base =
+                        pr::generated_yaml(path).is_some_and(|y| y.contains(&base));
+                    if !references_base {
+                        final_msg.push_str(
+                            "; WARNING: intellij.yaml does not reference the public base URL",
+                        );
+                    }
+                }
+                match pr::handle(config, path, &repo_id, &branch) {
+                    Ok(Some(res)) => {
+                        final_msg.push_str("; ");
+                        final_msg.push_str(&res.message);
+                        if let Some(url) = res.url {
+                            final_msg.push_str(" (");
+                            final_msg.push_str(&url);
+                            final_msg.push(')');
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        final_msg.push_str(&format!("; intellij.yaml VCS step failed: {e}"));
+                    }
                 }
             }
+            Ok(false) => {
+                final_msg.push_str("; WARNING: no intellij.yaml block found in the indexer output");
+            }
+            Err(e) => {
+                final_msg.push_str(&format!("; WARNING: could not write intellij.yaml: {e}"));
+            }
+        },
+        Err(e) => {
+            final_msg.push_str(&format!("; WARNING: could not read the run log: {e}"));
         }
     }
 
