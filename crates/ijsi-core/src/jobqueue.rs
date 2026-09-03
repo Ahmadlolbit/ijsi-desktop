@@ -430,8 +430,13 @@ fn run_one(
     };
     let log_path_str = log_path.to_string_lossy().into_owned();
 
-    // 6) dependency install
-    if let Some(cmd) = deps::install_command(config, path, ecosystem) {
+    // 6) dependency install - skipped when the artifact dir exists and the lock/manifest hash
+    // matches the last successful install (a composer install on a big monolith is minutes).
+    let deps_hash = deps::dependency_state_hash(path, ecosystem);
+    let deps_state = deps::state_file(config, &repo_id);
+    if deps::artifacts_fresh(path, ecosystem, &deps_state, deps_hash.as_deref()) {
+        let _ = writeln!(logf, "===== dependencies unchanged - install skipped =====");
+    } else if let Some(cmd) = deps::install_command(config, path, ecosystem) {
         emit(RepoStatus::InstallingDeps, None);
         let _ = writeln!(
             logf,
@@ -467,7 +472,11 @@ fn run_one(
                 terminal(RepoStatus::Skipped, "cancelled", Some(log_path_str));
                 return Outcome::Skipped;
             }
-            Ok(r) if r.success => {}
+            Ok(r) if r.success => {
+                if let Some(h) = &deps_hash {
+                    let _ = fs::write(&deps_state, h);
+                }
+            }
             _ => {
                 terminal(
                     RepoStatus::Failed,
