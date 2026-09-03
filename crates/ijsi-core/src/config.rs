@@ -97,6 +97,33 @@ pub struct Config {
     /// Repo basenames matching any of these patterns are never managed. Applied after include.
     #[serde(default)]
     pub repos_exclude: Vec<String>,
+    /// Branch the intellij.yaml PR flow force-pushes to. Blank = the default.
+    #[serde(default = "default_pr_branch")]
+    pub pr_branch: String,
+    /// Title (and commit message) of the intellij.yaml PR. Blank = the default. Teams with
+    /// title conventions (ticket prefixes) set theirs here.
+    #[serde(default = "default_pr_title")]
+    pub pr_title: String,
+    /// Body of the intellij.yaml PR. `{branch}` expands to `pr_branch`. Blank = the default.
+    #[serde(default = "default_pr_body")]
+    pub pr_body: String,
+}
+
+fn default_pr_branch() -> String {
+    "ijsi/intellij-yaml".to_string()
+}
+
+fn default_pr_title() -> String {
+    "intellij.yaml fix".to_string()
+}
+
+fn default_pr_body() -> String {
+    "Adds/updates `intellij.yaml` so JetBrains IDEs download the team's prebuilt shared index \
+(project sources + dependencies) from the configured bucket instead of indexing the project \
+from scratch.\n\nGenerated automatically by ijsi. This PR changes only `intellij.yaml`. Safe to \
+merge after a glance. The `{branch}` branch is managed by ijsi and force-pushed on each update \
+- please do not push your own commits to it."
+        .to_string()
 }
 
 fn default_index_concurrency() -> u32 {
@@ -127,6 +154,9 @@ pub struct PartialConfig {
     pub index_concurrency: Option<u32>,
     pub repos_include: Option<Vec<String>>,
     pub repos_exclude: Option<Vec<String>>,
+    pub pr_branch: Option<String>,
+    pub pr_title: Option<String>,
+    pub pr_body: Option<String>,
 }
 
 fn home_dir() -> Result<PathBuf> {
@@ -173,6 +203,9 @@ impl Config {
             index_concurrency: 1,
             repos_include: Vec::new(),
             repos_exclude: Vec::new(),
+            pr_branch: default_pr_branch(),
+            pr_title: default_pr_title(),
+            pr_body: default_pr_body(),
         })
     }
 
@@ -234,6 +267,15 @@ impl Config {
         }
         if let Some(v) = &p.repos_exclude {
             self.repos_exclude = v.clone();
+        }
+        if let Some(v) = &p.pr_branch {
+            self.pr_branch = v.clone();
+        }
+        if let Some(v) = &p.pr_title {
+            self.pr_title = v.clone();
+        }
+        if let Some(v) = &p.pr_body {
+            self.pr_body = v.clone();
         }
     }
 
@@ -434,6 +476,9 @@ impl PartialConfig {
             index_concurrency: g("IJSI_INDEX_CONCURRENCY").and_then(|s| s.parse().ok()),
             repos_include: g("IJSI_REPOS_INCLUDE").map(|s| csv_list(&s)),
             repos_exclude: g("IJSI_REPOS_EXCLUDE").map(|s| csv_list(&s)),
+            pr_branch: g("IJSI_PR_BRANCH"),
+            pr_title: g("IJSI_PR_TITLE"),
+            pr_body: g("IJSI_PR_BODY"),
         }
     }
 
@@ -539,6 +584,9 @@ mod tests {
             index_concurrency: 1,
             repos_include: Vec::new(),
             repos_exclude: Vec::new(),
+            pr_branch: default_pr_branch(),
+            pr_title: default_pr_title(),
+            pr_body: default_pr_body(),
         }
     }
 
