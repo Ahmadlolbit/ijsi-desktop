@@ -101,6 +101,7 @@ fn alias_configured(client: &str, alias: &str) -> bool {
 /// Run the full health report.
 pub fn run(config: &Config) -> Doctor {
     let mut tool_list = vec![
+        tools::detect("git", "git"),
         tools::detect("indexer CLI", &config.cli),
         tools::detect("composer", &config.composer),
         tools::detect("gh (for PRs)", "gh"),

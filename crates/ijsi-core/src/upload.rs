@@ -184,7 +184,8 @@ pub fn test_connection(config: &Config) -> Result<String> {
 }
 
 /// Upload the generated indexes to the bucket (PARITY 10, `s3_publish`), streaming `mc mirror`
-/// output. mirror is incremental: only changed files transfer.
+/// output. mirror is incremental: only changed files transfer. On success the `.needs_upload`
+/// marker is cleared here - the one place that owns that lifecycle.
 pub fn publish(config: &Config, sink: impl FnMut(&str)) -> Result<()> {
     let src = config.server_dir();
     if !src.is_dir() {
@@ -211,6 +212,7 @@ pub fn publish(config: &Config, sink: impl FnMut(&str)) -> Result<()> {
         sink,
     )?;
     if result.success {
+        let _ = std::fs::remove_file(config.needs_upload_marker());
         Ok(())
     } else {
         Err(CoreError::Other(
@@ -229,6 +231,33 @@ mod tests {
         c.s3_alias = "ijsi".into();
         c.s3_bucket = "indexes".into();
         assert_eq!(bucket_ref(&c), "ijsi/indexes");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn publish_clears_the_needs_upload_marker_on_success() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let d = tempfile::tempdir().unwrap();
+        let mut c = Config::defaults().unwrap();
+        c.cache_dir = d.path().join("cache").to_string_lossy().into_owned();
+        c.s3_endpoint = "http://127.0.0.1:9".into();
+        c.s3_bucket = "bucket".into();
+
+        let stub = d.path().join("stub-mc");
+        std::fs::write(&stub, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        c.mc = stub.to_string_lossy().into_owned();
+
+        std::fs::create_dir_all(c.server_dir()).unwrap();
+        std::fs::create_dir_all(c.state_dir()).unwrap();
+        std::fs::write(c.needs_upload_marker(), b"").unwrap();
+
+        publish(&c, |_| {}).unwrap();
+        assert!(
+            !c.needs_upload_marker().exists(),
+            "publish owns clearing the marker"
+        );
     }
 
     #[test]
