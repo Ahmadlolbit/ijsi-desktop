@@ -101,6 +101,8 @@ export interface Config {
   s3Bucket: string;
   s3Prefix: string;
   publicBaseUrl: string;
+  maxJobs: number;
+  indexConcurrency: number;
 }
 
 export interface RefreshSummary {

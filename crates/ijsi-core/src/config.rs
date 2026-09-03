@@ -77,6 +77,18 @@ pub struct Config {
     pub s3_prefix: String,
     /// Override for the public download base URL (blank = derive from endpoint+bucket+prefix).
     pub public_base_url: String,
+    /// Worker threads for a refresh. 0 = auto (`max(1, cpus - 2)`).
+    #[serde(default)]
+    pub max_jobs: u32,
+    /// How many shared-index generations may run at once. They all write into one
+    /// `--data-directory`, and the JetBrains tool's concurrency safety there is unverified, so
+    /// the default is 1 (serial, matching the oracle). 0 = unlimited.
+    #[serde(default = "default_index_concurrency")]
+    pub index_concurrency: u32,
+}
+
+fn default_index_concurrency() -> u32 {
+    1
 }
 
 /// A sparse overlay: only `Some` fields override the layer beneath. Used for the config file
@@ -98,6 +110,8 @@ pub struct PartialConfig {
     pub s3_bucket: Option<String>,
     pub s3_prefix: Option<String>,
     pub public_base_url: Option<String>,
+    pub max_jobs: Option<u32>,
+    pub index_concurrency: Option<u32>,
 }
 
 fn home_dir() -> Result<PathBuf> {
@@ -139,6 +153,8 @@ impl Config {
             s3_bucket: String::new(),
             s3_prefix: String::new(),
             public_base_url: String::new(),
+            max_jobs: 0,
+            index_concurrency: 1,
         })
     }
 
@@ -185,6 +201,12 @@ impl Config {
         }
         if let Some(v) = &p.public_base_url {
             self.public_base_url = v.clone();
+        }
+        if let Some(v) = p.max_jobs {
+            self.max_jobs = v;
+        }
+        if let Some(v) = p.index_concurrency {
+            self.index_concurrency = v;
         }
     }
 
@@ -380,6 +402,8 @@ impl PartialConfig {
             s3_bucket: g("IJSI_S3_BUCKET"),
             s3_prefix: g("IJSI_S3_PREFIX"),
             public_base_url: g("IJSI_PUBLIC_BASE_URL"),
+            max_jobs: g("IJSI_MAX_JOBS").and_then(|s| s.parse().ok()),
+            index_concurrency: g("IJSI_INDEX_CONCURRENCY").and_then(|s| s.parse().ok()),
         }
     }
 
@@ -472,6 +496,8 @@ mod tests {
             s3_bucket: String::new(),
             s3_prefix: String::new(),
             public_base_url: String::new(),
+            max_jobs: 0,
+            index_concurrency: 1,
         }
     }
 

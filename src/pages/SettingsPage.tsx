@@ -3,7 +3,16 @@ import { ipc, type Config, type YamlVcs } from "@/lib/ipc";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 
-type StringField = Exclude<keyof Config, "intellijYamlVcs">;
+type StringField = Exclude<keyof Config, "intellijYamlVcs" | "maxJobs" | "indexConcurrency">;
+
+const NUMBER_FIELDS: { key: "maxJobs" | "indexConcurrency"; label: string; hint: string }[] = [
+  { key: "maxJobs", label: "Worker threads", hint: "0 = auto (cpus - 2)" },
+  {
+    key: "indexConcurrency",
+    label: "Concurrent index runs",
+    hint: "1 = serial (safe default); raise only if the indexer tolerates parallel runs",
+  },
+];
 
 const FIELDS: { key: StringField; label: string; hint?: string }[] = [
   { key: "reposDir", label: "Repositories folder" },
@@ -132,6 +141,30 @@ export function SettingsPage() {
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div className="border-t border-zinc-800 pt-5">
+              <div className="mb-2 text-sm font-medium text-zinc-300">Performance</div>
+              {NUMBER_FIELDS.map((f) => (
+                <div key={f.key} className="grid grid-cols-[200px_1fr] items-center gap-4 pb-3">
+                  <label className="text-sm text-zinc-400" htmlFor={f.key}>
+                    {f.label}
+                    <span className="block text-xs text-zinc-600">{f.hint}</span>
+                  </label>
+                  <input
+                    id={f.key}
+                    type="number"
+                    min={0}
+                    value={config[f.key]}
+                    onChange={(e) => {
+                      const value = Math.max(0, Number(e.currentTarget.value) || 0);
+                      setConfig((c) => (c ? { ...c, [f.key]: value } : c));
+                      setSaved(false);
+                    }}
+                    className="w-32 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-sm text-zinc-200 focus:border-zinc-600 focus:outline-none"
+                  />
+                </div>
+              ))}
             </div>
 
             <div className="border-t border-zinc-800 pt-5">
