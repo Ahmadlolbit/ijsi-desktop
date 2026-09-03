@@ -495,6 +495,45 @@ impl PartialConfig {
         Some(base.join("ijsi/config"))
     }
 
+    /// Build a one-key overlay from a `key value` pair, accepting the TOML camelCase names,
+    /// snake_case, and the bash tool's UPPER_CASE names (case and separators are ignored).
+    /// Returns `None` for an unknown key or an unparsable value.
+    pub fn from_key_value(key: &str, value: &str) -> Option<PartialConfig> {
+        let norm: String = key
+            .chars()
+            .filter(|c| *c != '_' && *c != '-')
+            .collect::<String>()
+            .to_ascii_lowercase();
+        let mut p = PartialConfig::default();
+        let v = value.to_string();
+        match norm.as_str() {
+            "reposdir" => p.repos_dir = Some(v),
+            "cachedir" => p.cache_dir = Some(v),
+            "cli" => p.cli = Some(v),
+            "mc" => p.mc = Some(v),
+            "composer" => p.composer = Some(v),
+            "composerargs" => p.composer_args = Some(v),
+            "toolboxapps" => p.toolbox_apps = Some(v),
+            "ide" | "phpstormide" => p.ide = Some(v),
+            "defaultbranch" => p.default_branch = Some(v),
+            "intellijyamlvcs" => p.intellij_yaml_vcs = Some(YamlVcs::parse(&v)),
+            "s3alias" => p.s3_alias = Some(v),
+            "s3endpoint" => p.s3_endpoint = Some(v),
+            "s3bucket" => p.s3_bucket = Some(v),
+            "s3prefix" => p.s3_prefix = Some(v),
+            "publicbaseurl" => p.public_base_url = Some(v),
+            "maxjobs" => p.max_jobs = Some(v.parse().ok()?),
+            "indexconcurrency" => p.index_concurrency = Some(v.parse().ok()?),
+            "reposinclude" => p.repos_include = Some(csv_list(&v)),
+            "reposexclude" => p.repos_exclude = Some(csv_list(&v)),
+            "prbranch" => p.pr_branch = Some(v),
+            "prtitle" => p.pr_title = Some(v),
+            "prbody" => p.pr_body = Some(v),
+            _ => return None,
+        }
+        Some(p)
+    }
+
     /// Parse the bash tool's sourced-shell config (`KEY=value` lines) into a sparse overlay.
     ///
     /// Comments and blank lines are skipped, values are bash-unquoted, and an empty value counts
@@ -685,6 +724,47 @@ mod tests {
 
         assert_eq!(file_layer.s3_bucket, "from-file");
         assert_eq!(effective.s3_bucket, "from-env");
+    }
+
+    #[test]
+    fn from_key_value_accepts_all_naming_styles() {
+        assert_eq!(
+            PartialConfig::from_key_value("reposDir", "/x")
+                .unwrap()
+                .repos_dir
+                .as_deref(),
+            Some("/x")
+        );
+        assert_eq!(
+            PartialConfig::from_key_value("REPOS_DIR", "/y")
+                .unwrap()
+                .repos_dir
+                .as_deref(),
+            Some("/y")
+        );
+        assert_eq!(
+            PartialConfig::from_key_value("max_jobs", "4")
+                .unwrap()
+                .max_jobs,
+            Some(4)
+        );
+        assert_eq!(
+            PartialConfig::from_key_value("reposInclude", "wsc_*, fast_sim_api")
+                .unwrap()
+                .repos_include,
+            Some(vec!["wsc_*".to_string(), "fast_sim_api".to_string()])
+        );
+        assert_eq!(
+            PartialConfig::from_key_value("intellijYamlVcs", "leave")
+                .unwrap()
+                .intellij_yaml_vcs,
+            Some(YamlVcs::Leave)
+        );
+        assert!(PartialConfig::from_key_value("nonsense", "x").is_none());
+        assert!(
+            PartialConfig::from_key_value("maxJobs", "not-a-number").is_none(),
+            "bad numbers are rejected, not zeroed"
+        );
     }
 
     #[test]

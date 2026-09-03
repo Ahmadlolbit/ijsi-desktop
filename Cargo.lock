@@ -1761,6 +1761,7 @@ dependencies = [
  "ctrlc",
  "ijsi-core",
  "rpassword",
+ "serde_json",
 ]
 
 [[package]]

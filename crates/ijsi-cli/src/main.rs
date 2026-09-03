@@ -1,11 +1,13 @@
 //! Headless `ijsi` CLI: a thin front-end over `ijsi-core`.
 //!
-//! Read-only commands are implemented (M1). Mutating commands (refresh, s3, ...) arrive with the
-//! corresponding engine milestones. Keeping a CLI over the same engine makes the ported behaviour
-//! scriptable and testable against the bash oracle.
+//! The full surface is available headlessly - refresh (with cancel via Ctrl-C and a --json
+//! summary for scripting), s3, logs, maintenance, doctor, and config (show/set/import-bash).
+//! Keeping a CLI over the same engine makes the ported behaviour scriptable and testable
+//! against the bash oracle.
 
 use ijsi_core::{
-    doctor, maintenance, run_refresh, status, upload, Config, RefreshOptions, RepoStatus,
+    doctor, logs, maintenance, run_refresh, status, upload, Config, PartialConfig, RefreshOptions,
+    RepoStatus,
 };
 
 fn main() {
@@ -19,6 +21,7 @@ fn main() {
             );
         }
         Some("list") => cmd_list(),
+        Some("logs") => cmd_logs(args.get(1).map(String::as_str)),
         Some("refresh") => cmd_refresh(&args[1..]),
         Some("s3") => cmd_s3(&args[1..]),
         Some("reset-state") => cmd_reset_state(&args[1..]),
@@ -93,6 +96,7 @@ fn cmd_list() {
 
 fn cmd_refresh(args: &[String]) {
     let mut opts = RefreshOptions::default();
+    let mut json = false;
     let mut i = 0;
     while i < args.len() {
         let a = args[i].as_str();
@@ -100,6 +104,8 @@ fn cmd_refresh(args: &[String]) {
             opts.force = true;
         } else if a == "--no-upload" {
             opts.no_upload = true;
+        } else if a == "--json" {
+            json = true;
         } else if a == "--only" {
             i += 1;
             if let Some(v) = args.get(i) {
@@ -108,7 +114,7 @@ fn cmd_refresh(args: &[String]) {
         } else if let Some(v) = a.strip_prefix("--only=") {
             opts.only = Some(parse_only(v));
         } else if a == "-h" || a == "--help" {
-            println!("usage: ijsi refresh [--force] [--only a,b,...] [--no-upload]");
+            println!("usage: ijsi refresh [--force] [--only a,b,...] [--no-upload] [--json]");
             return;
         } else {
             eprintln!("refresh: unknown argument: {a}");
@@ -118,7 +124,9 @@ fn cmd_refresh(args: &[String]) {
     }
 
     let config = load();
-    println!("Refreshing repositories under {} ...\n", config.repos_dir);
+    if !json {
+        println!("Refreshing repositories under {} ...\n", config.repos_dir);
+    }
 
     // Ctrl-C requests a graceful cancel: running composer/indexer processes are killed and the
     // run winds down (children are spawned in their own process group, so the terminal's SIGINT
@@ -134,7 +142,7 @@ fn cmd_refresh(args: &[String]) {
         });
     }
     let result = run_refresh(&config, &opts, &cancel, |ev| {
-        if ev.done {
+        if ev.done && !json {
             println!(
                 "  {:<11} {}{}",
                 status_label(ev.status),
@@ -146,10 +154,17 @@ fn cmd_refresh(args: &[String]) {
 
     match result {
         Ok(s) => {
-            println!(
-                "\nSummary: indexed={} up-to-date={} skipped={} failed={} (of {})",
-                s.indexed, s.up_to_date, s.skipped, s.failed, s.total
-            );
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string(&s).unwrap_or_else(|_| "{}".to_string())
+                );
+            } else {
+                println!(
+                    "\nSummary: indexed={} up-to-date={} skipped={} failed={} (of {})",
+                    s.indexed, s.up_to_date, s.skipped, s.failed, s.total
+                );
+            }
             if s.failed > 0 {
                 std::process::exit(1);
             }
@@ -158,6 +173,29 @@ fn cmd_refresh(args: &[String]) {
             eprintln!("refresh error: {e}");
             std::process::exit(1);
         }
+    }
+}
+
+fn cmd_logs(arg: Option<&str>) {
+    let keep: usize = arg.and_then(|s| s.parse().ok()).unwrap_or(20);
+    let config = load();
+    let list = logs::list(&config);
+    if list.is_empty() {
+        println!("No run logs under {}", config.log_dir().display());
+        return;
+    }
+    for l in list.into_iter().take(keep) {
+        println!("{:>9}  {}", human_size(l.size), l.path);
+    }
+}
+
+fn human_size(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
+    } else if bytes >= 1024 {
+        format!("{:.1} KiB", bytes as f64 / 1024.0)
+    } else {
+        format!("{bytes} B")
     }
 }
 
@@ -441,6 +479,31 @@ fn cmd_config(args: &[String]) {
                 std::process::exit(1);
             }
         },
+        "set" => {
+            let (Some(key), Some(value)) = (args.get(1), args.get(2)) else {
+                eprintln!("usage: ijsi config set <key> <value>");
+                std::process::exit(1);
+            };
+            let Some(overlay) = PartialConfig::from_key_value(key, value) else {
+                eprintln!("config: unknown key or invalid value: {key}");
+                std::process::exit(1);
+            };
+            let mut c = match Config::load_file_layer() {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            };
+            c.apply(&overlay);
+            match c.save() {
+                Ok(()) => println!("Set {key}."),
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         "import-bash" => {
             let explicit = args.get(1).map(std::path::PathBuf::from);
             match Config::import_bash(explicit.as_deref()) {
@@ -511,7 +574,7 @@ fn cmd_config(args: &[String]) {
         }
         other => {
             eprintln!("config: unknown subcommand: {other}");
-            eprintln!("usage: ijsi config [show|path|import-bash [file]]");
+            eprintln!("usage: ijsi config [show|path|set <key> <value>|import-bash [file]]");
             std::process::exit(1);
         }
     }
@@ -525,16 +588,18 @@ fn print_usage() {
          ijsi refresh [opts]  Update + index changed repos\n                       \
            --force, -f      re-index everything\n                       \
            --only a,b,...   only repos matching these names\n                       \
-           --no-upload      index locally (upload arrives in M3)\n  \
+           --no-upload      index locally without uploading\n                       \
+           --json           print only a machine-readable summary\n  \
          ijsi s3 [sub]        MinIO: status | login | setup | test | sync\n  \
          ijsi reset-state [name]  Forget fingerprints (all, or one repo)\n  \
          ijsi prune-logs [keep]   Delete old logs, keep newest <keep> (default 100)\n  \
          ijsi clear-cache     Remove the whole cache directory\n  \
          ijsi check | doctor  Tools, IDEs, repos, and MinIO readiness\n  \
-         ijsi config [show|path|import-bash [file]]  Show config, its path, or import the bash tool's config\n  \
+         ijsi logs [n]        List the newest n run logs (default 20)\n  \
+         ijsi config [show|path|set <key> <value>|import-bash [file]]\n                       \
+           Show config, its path, set one key, or import the bash tool's config\n  \
          ijsi version         Print version\n  \
-         ijsi help            This help\n\n\
-         The intellij.yaml PR flow arrives with a later milestone.",
+         ijsi help            This help",
         env!("CARGO_PKG_VERSION")
     );
 }
