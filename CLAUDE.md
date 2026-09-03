@@ -43,9 +43,15 @@ This port deliberately goes beyond the original brief (decided with the owner, A
   - `src-tauri` — Tauri commands/events bridging core to UI.
 - **React + TypeScript + Vite**, **Tailwind CSS + shadcn/ui**.
 
-Prerequisites confirmed on the owner's Arch Linux machine: Rust 1.96, Node 26 + pnpm,
-webkit2gtk-4.1, GCC 16. JetBrains Toolbox has datagrip/goland/phpstorm/webstorm;
-`ij-shared-indexes-tool-cli` is at `/usr/local/bin`. The MinIO client is `mcli` (not `mc`).
+Prerequisites depend on the machine:
+
+- Arch box (original): Rust, Node + pnpm, webkit2gtk-4.1; `ij-shared-indexes-tool-cli` at
+  `/usr/local/bin`; the MinIO client is `mcli` (not `mc`); working `ijsi` alias + buckets.
+- Fedora box (current): Rust, Node + pnpm and 15 Toolbox IDEs are present, but the indexer
+  CLI, a MinIO client, and the Tauri build headers are NOT. For the full app build:
+  `sudo dnf install dbus-devel webkit2gtk4.1-devel gtk3-devel libsoup3-devel librsvg2-devel`.
+  For real runs: install `ij-shared-indexes-tool-cli` (JetBrains download) and the `mc` binary
+  from MinIO (no dnf package). Engine/CLI tests and `pnpm build` work without any of these.
 
 ## Repo layout (target)
 

@@ -209,8 +209,9 @@ touch `.needs_upload` -> extract+merge intellij.yaml -> handle VCS mode. A faile
 the repo and stops only that repo; others continue.
 
 **Lock:** the oracle uses a non-blocking `flock` on `<CACHE_DIR>/refresh.lock` (returns "busy"
-if held). Our port uses a single in-process job queue + mutex so two refreshes never overlap;
-optionally also a cross-process file lock.
+if held). The port implements both an in-process gate and the same cross-process file lock at
+the same path, so the GUI, the CLI, a scheduled run, and even the bash tool sharing the cache
+dir refuse to overlap.
 
 ## 12. Indexer invocation (oracle: `index_repo`)
 

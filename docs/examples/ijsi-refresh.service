@@ -1,0 +1,18 @@
+# Scheduled shared-index refresh (systemd user unit).
+# Install:
+#   cp docs/examples/ijsi-refresh.{service,timer} ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now ijsi-refresh.timer
+# Inspect:  journalctl --user -u ijsi-refresh.service
+# The refresh lock makes a scheduled run and a GUI/CLI run refuse to overlap.
+
+[Unit]
+Description=ijsi shared-index refresh
+
+[Service]
+Type=oneshot
+# Adjust to where the ijsi CLI binary lives.
+ExecStart=%h/.local/bin/ijsi refresh --json
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

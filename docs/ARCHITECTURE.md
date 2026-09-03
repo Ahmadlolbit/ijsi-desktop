@@ -35,10 +35,8 @@ crates/
     src/
       lib.rs
       config.rs                # load/save, precedence, IJSI_* env (PARITY 1)
-      keychain.rs              # OS keychain via `keyring` crate
-      model.rs                 # Repo, RepoStatus, JobPhase, Result codes
-      events.rs                # progress/finished event types (channel/trait)
-      scan.rs                  # RepoScanner (PARITY 3)
+      model.rs                 # Repo, RepoStatus, result shapes
+      scan.rs                  # discovery + include/exclude filters (PARITY 3)
       ide.rs                   # JetBrains IDE detection, all OSes (PARITY 2)
       ecosystem.rs             # project-type detection + install commands (PARITY 4)
       git.rs                   # default branch, fetch, ff-only update (PARITY 5)
@@ -47,8 +45,9 @@ crates/
       intellij_yaml.rs         # extract + merge + unignore (PARITY 7,8)
       pr.rs                    # worktree PR flow (PARITY 9)
       upload.rs                # MinIO/S3 preflight/publish/setup (PARITY 10)
-      jobqueue.rs              # bounded-concurrency pipeline (PARITY 11)
-      doctor.rs                # health/readiness report (PARITY 14)
+      jobqueue.rs              # locked, bounded-concurrency pipeline (PARITY 11)
+      last_run.rs              # persisted per-repo outcome for the fleet view
+      doctor.rs                # health/readiness report + IDE selection (PARITY 14)
       installer.rs             # detect + install missing deps; Toolbox link
       proc.rs                  # subprocess helper: low-priority, streaming (PARITY 13)
     tests/                     # fixture-based parity tests
@@ -66,15 +65,18 @@ src/                           # React app (Vite root)
 - **Stateless services, explicit state dir.** Like the oracle, services do not hold mutable
   global state; they read/write `CACHE_DIR` subdirs and emit progress events. State lives in
   `state/<repo_id>.sha256` and `state/.needs_upload`.
-- **Async + concurrency.** `tokio` runtime. `jobqueue` runs each `RepoJob` through the pipeline
-  (PARITY 11) with a semaphore of `max(1, num_cpus - 2)`. Jobs are independent; one failure does
-  not stop others. A single queue + mutex guarantees no overlapping refreshes.
+- **Concurrency.** `jobqueue` runs repos on `max_jobs` worker threads (default
+  `max(1, num_cpus - 2)`), with the indexer phase additionally gated by `index_concurrency`
+  (default serial). Jobs are independent; one failure does not stop others. An in-process gate
+  plus a cross-process flock on `<cache>/refresh.lock` guarantee no overlapping refreshes,
+  including against the CLI or a scheduled run.
 - **Subprocess** (`proc.rs`): wraps `tokio::process::Command`, applies OS-appropriate low
   priority (PARITY 13), streams stdout/stderr line-by-line into both the per-repo log file and
   `progress` events.
-- **Events** (`events.rs`): the engine emits `progress { repo_id, phase, line }` and
-  `finished { repo_id, result }`. The CLI prints them; the Tauri bridge re-emits them to the
-  webview via `app.emit`.
+- **Events**: the engine emits `ProgressEvent { repo_id, status, line, message, done }`
+  through a callback passed into `run_refresh`. The CLI prints terminal events; the Tauri
+  bridge re-emits them to the webview via `app.emit`. Terminal outcomes are also persisted
+  per repo (`last_run`) so the fleet view survives restarts.
 - **Errors**: `thiserror`-based typed errors; phases map cleanly to `RepoStatus` (PARITY 11).
 
 ## Domain model (model.rs)
@@ -111,17 +113,18 @@ JetBrains IDE** is detected, the installer does NOT try to install an IDE; it op
 
 ## Tauri bridge (src-tauri)
 
-Thin `#[tauri::command]` functions: `scan_repos`, `refresh`, `refresh_selected`, `force_all`,
-`cancel`, `get_config`, `set_config`, `doctor`, `s3_login/test/setup/sync`, `diff_intellij_yaml`,
-`open_path`, `open_url`, `install_dependency`, `detect_ides`. Long operations stream `progress`
-events; the UI subscribes and updates a store. Secrets use the keychain plugin; notifications use
-the notification plugin; opening PR URLs/paths uses the shell/opener plugin.
+Thin `#[tauri::command]` functions: `scan_repos`, `refresh` (force/only/no-upload variants),
+`cancel_refresh`, `get_config`/`set_config`/`import_bash_config`, `run_doctor`, `detect_ides`,
+`s3_*`, `intellij_yaml_diff`, `list_logs`/`read_log`, `installer_report`/`install_tool`, and the
+maintenance commands. Long operations stream progress events; the UI subscribes and patches
+component state. S3 secrets live only in the MinIO client's own store (fed via stdin);
+notifications use the notification plugin; opening PR URLs uses the opener plugin.
 
 ## Frontend (src/)
 
 - React + TypeScript + Vite; Tailwind + shadcn/ui; routing via a simple page stack.
 - A typed `lib/ipc.ts` wraps `invoke`/`listen` so components never touch Tauri APIs directly.
-- A store (Zustand) holds repo rows, job state, config, and doctor results; events patch it.
+- Page-local React state holds repo rows, job state, config, and doctor results; events patch it.
 - Pages mirror the spec's screens: Repositories (home, list + per-row progress/actions),
   Settings (all config keys + maintenance), MinIO (creds + readiness checklist), Logs (viewer),
   Health (doctor), plus an Installer/onboarding flow for missing dependencies.
@@ -130,8 +133,6 @@ the notification plugin; opening PR URLs/paths uses the shell/opener plugin.
 ## Cross-platform notes
 
 - Paths via Tauri/`directories` crate; never hardcode `$HOME`-style paths in the engine.
-- Keychain: macOS Keychain, Windows Credential Manager, Linux Secret Service (libsecret) /
-  kwallet, via the `keyring` crate.
 - Config file path mirrors the oracle on Linux (`$XDG_CONFIG_HOME/ijsi/config`) so the two
   tools coexist; equivalent per-OS config dirs elsewhere.
 - The MinIO client binary name differs by distro — always probe `mc` then `mcli`.

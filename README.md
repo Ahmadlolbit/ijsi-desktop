@@ -40,6 +40,8 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the design and
 - [`docs/PROGRESS.md`](docs/PROGRESS.md) — what is done and what is next.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — system design.
 - [`docs/PARITY.md`](docs/PARITY.md) — exact behaviours carried over from `ijsi`.
+- [`docs/CONSUMER.md`](docs/CONSUMER.md) — what teammates do so their IDE uses the indexes.
+- [`docs/examples/`](docs/examples) — systemd user units for a nightly scheduled refresh.
 - [`reference/`](reference) — the original `ijsi` Bash script (the reference oracle) and the
   original `NativeApp.md` build brief.
 
