@@ -5,6 +5,7 @@
 //! block is later extracted from that log.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::config::Config;
@@ -32,6 +33,7 @@ pub fn run_index(
     config: &Config,
     repo: &Path,
     ide_home: &Path,
+    cancel: Option<&AtomicBool>,
     sink: impl FnMut(&str),
 ) -> Result<ProcResult> {
     let base_url = config.public_base_url().unwrap_or_default();
@@ -53,7 +55,7 @@ pub fn run_index(
         &data,
     ];
 
-    proc::run_streamed(&config.cli, &args, None, true, sink)
+    proc::run_streamed_controlled(&config.cli, &args, None, true, cancel, None, sink)
 }
 
 #[cfg(test)]

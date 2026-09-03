@@ -5,10 +5,17 @@
 //! to a per-repo log and emit live progress. stdout and stderr are merged at the OS level (a
 //! single pipe) so line order matches the oracle's `>> log 2>&1`, keeping the indexer's contiguous
 //! `intellij.yaml` block intact for later extraction.
+//!
+//! The controlled variant supports cancellation and a timeout: the child (and, on unix, its whole
+//! process group - the indexer is a launcher script whose JVM must not be orphaned) is killed as
+//! soon as the flag flips or the deadline passes.
 
 use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use crate::error::{CoreError, Result};
 
@@ -17,6 +24,10 @@ use crate::error::{CoreError, Result};
 pub struct ProcResult {
     pub success: bool,
     pub code: Option<i32>,
+    /// The process was killed because the caller's cancel flag flipped.
+    pub cancelled: bool,
+    /// The process was killed because it outlived the timeout.
+    pub timed_out: bool,
 }
 
 /// Wrap a command to run at low priority on unix (`nice -n 10 [ionice -c2 -n7] <cmd>`), matching
@@ -38,13 +49,37 @@ fn wrap_low_priority(program: &str, args: &[&str], low: bool) -> (String, Vec<St
     )
 }
 
+/// Kill the child and, on unix, its whole process group (the child is spawned as a group leader,
+/// so an indexer launcher's JVM dies with it instead of being orphaned).
+fn kill_child(child: &mut Child) {
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    let _ = child.kill();
+}
+
 /// Run `program args` in `cwd`, streaming each merged output line to `sink` (newline stripped).
-/// Returns whether the process exited successfully.
+/// Not cancellable; see [`run_streamed_controlled`].
 pub fn run_streamed(
     program: &str,
     args: &[&str],
     cwd: Option<&Path>,
     low_priority: bool,
+    sink: impl FnMut(&str),
+) -> Result<ProcResult> {
+    run_streamed_controlled(program, args, cwd, low_priority, None, None, sink)
+}
+
+/// Run `program args`, streaming output, killing the child when `cancel` flips or `timeout`
+/// elapses. On a kill, `success` is false and the corresponding flag is set.
+pub fn run_streamed_controlled(
+    program: &str,
+    args: &[&str],
+    cwd: Option<&Path>,
+    low_priority: bool,
+    cancel: Option<&AtomicBool>,
+    timeout: Option<Duration>,
     mut sink: impl FnMut(&str),
 ) -> Result<ProcResult> {
     let (prog, full_args) = wrap_low_priority(program, args, low_priority);
@@ -66,6 +101,11 @@ pub fn run_streamed(
     cmd.stdin(Stdio::null());
     cmd.stdout(Stdio::from(writer));
     cmd.stderr(Stdio::from(writer_err));
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
 
     let mut child = cmd.spawn().map_err(|e| CoreError::Process {
         cmd: prog.clone(),
@@ -75,22 +115,58 @@ pub fn run_streamed(
     // EOF once the child exits.
     drop(cmd);
 
-    let buf = BufReader::new(reader);
-    for line in buf.lines() {
-        let line = line.map_err(|e| CoreError::Process {
-            cmd: prog.clone(),
-            message: format!("read: {e}"),
-        })?;
-        sink(&line);
+    // A dedicated reader thread turns the blocking pipe into a channel the control loop can poll
+    // alongside the cancel flag and the deadline.
+    let (tx, rx) = mpsc::channel::<std::io::Result<String>>();
+    let reader_thread = std::thread::spawn(move || {
+        for line in BufReader::new(reader).lines() {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+
+    let started = Instant::now();
+    let mut cancelled = false;
+    let mut timed_out = false;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(Ok(line)) => sink(&line),
+            Ok(Err(e)) => {
+                let _ = reader_thread.join();
+                let _ = child.wait();
+                return Err(CoreError::Process {
+                    cmd: prog.clone(),
+                    message: format!("read: {e}"),
+                });
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let should_cancel = !cancelled && cancel.is_some_and(|c| c.load(Ordering::Relaxed));
+                if should_cancel {
+                    cancelled = true;
+                    kill_child(&mut child);
+                }
+                let should_time_out =
+                    !cancelled && !timed_out && timeout.is_some_and(|t| started.elapsed() > t);
+                if should_time_out {
+                    timed_out = true;
+                    kill_child(&mut child);
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
     }
+    let _ = reader_thread.join();
 
     let status = child.wait().map_err(|e| CoreError::Process {
         cmd: prog.clone(),
         message: e.to_string(),
     })?;
     Ok(ProcResult {
-        success: status.success(),
+        success: status.success() && !cancelled && !timed_out,
         code: status.code(),
+        cancelled,
+        timed_out,
     })
 }
 
@@ -122,6 +198,60 @@ mod tests {
         let r = run_streamed("sh", &["-c", "exit 7"], None, false, |_| {}).unwrap();
         assert!(!r.success);
         assert_eq!(r.code, Some(7));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn cancel_kills_a_running_child_quickly() {
+        use std::sync::Arc;
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flipper = {
+            let cancel = Arc::clone(&cancel);
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(200));
+                cancel.store(true, Ordering::Relaxed);
+            })
+        };
+
+        let started = Instant::now();
+        let r = run_streamed_controlled(
+            "sh",
+            &["-c", "sleep 30"],
+            None,
+            false,
+            Some(&cancel),
+            None,
+            |_| {},
+        )
+        .unwrap();
+        flipper.join().unwrap();
+
+        assert!(r.cancelled);
+        assert!(!r.success);
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "kill must not wait for the child's natural exit"
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn timeout_kills_a_running_child() {
+        let started = Instant::now();
+        let r = run_streamed_controlled(
+            "sh",
+            &["-c", "sleep 30"],
+            None,
+            false,
+            None,
+            Some(Duration::from_millis(300)),
+            |_| {},
+        )
+        .unwrap();
+        assert!(r.timed_out);
+        assert!(!r.success);
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

@@ -120,8 +120,19 @@ fn cmd_refresh(args: &[String]) {
     let config = load();
     println!("Refreshing repositories under {} ...\n", config.repos_dir);
 
-    // The CLI does not wire interactive cancellation; Ctrl-C terminates the process.
-    let cancel = std::sync::atomic::AtomicBool::new(false);
+    // Ctrl-C requests a graceful cancel: running composer/indexer processes are killed and the
+    // run winds down (children are spawned in their own process group, so the terminal's SIGINT
+    // no longer reaches them directly). A second Ctrl-C hard-exits.
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let cancel = std::sync::Arc::clone(&cancel);
+        let _ = ctrlc::set_handler(move || {
+            if cancel.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                std::process::exit(130);
+            }
+            eprintln!("\nCancelling... (press Ctrl-C again to hard-exit)");
+        });
+    }
     let result = run_refresh(&config, &opts, &cancel, |ev| {
         if ev.done {
             println!(
