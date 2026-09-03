@@ -173,7 +173,11 @@ export const ipc = {
   runDoctor: () => invoke<Doctor>("run_doctor"),
   detectIdes: () => invoke<Ide[]>("detect_ides"),
   refresh: (force: boolean, only?: string[]) =>
-    invoke<RefreshSummary>("refresh", { force, only: only ?? null }),
+    invoke<RefreshSummary>("refresh", {
+      force,
+      only: only ?? null,
+      onlyExact: only ? true : null,
+    }),
   cancelRefresh: () => invoke<void>("cancel_refresh"),
   listLogs: () => invoke<LogFile[]>("list_logs"),
   readLog: (path: string) => invoke<string>("read_log", { path }),
