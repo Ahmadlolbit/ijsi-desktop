@@ -12,8 +12,9 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use serde::Serialize;
 
@@ -27,6 +28,51 @@ use crate::{deps, fingerprint, git, indexer, pr, proc, scan, upload};
 /// In-process refresh gate: two overlapping `run_refresh` calls (e.g. a double-triggered GUI
 /// command) must never run concurrently (PARITY 11).
 static REFRESH_GATE: Mutex<()> = Mutex::new(());
+
+/// A small counting semaphore gating the indexer phase. All index runs share one
+/// `--data-directory`; until the JetBrains tool is verified safe for concurrent writers there,
+/// generation is serialized by default (`index_concurrency = 1`).
+struct Semaphore {
+    permits: Mutex<usize>,
+    cv: Condvar,
+}
+
+struct SemaphorePermit<'a>(&'a Semaphore);
+
+impl Semaphore {
+    fn new(permits: usize) -> Semaphore {
+        Semaphore {
+            permits: Mutex::new(permits),
+            cv: Condvar::new(),
+        }
+    }
+
+    /// Take a permit, or give up when `cancel` flips while waiting.
+    fn acquire(&self, cancel: &AtomicBool) -> Option<SemaphorePermit<'_>> {
+        let mut permits = self.permits.lock().unwrap();
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            if *permits > 0 {
+                *permits -= 1;
+                return Some(SemaphorePermit(self));
+            }
+            let (guard, _) = self
+                .cv
+                .wait_timeout(permits, Duration::from_millis(100))
+                .unwrap();
+            permits = guard;
+        }
+    }
+}
+
+impl Drop for SemaphorePermit<'_> {
+    fn drop(&mut self) {
+        *self.0.permits.lock().unwrap() += 1;
+        self.0.cv.notify_one();
+    }
+}
 
 /// Options for a refresh run (mirrors `refresh [--force] [--only a,b] [--no-upload]`).
 #[derive(Debug, Clone, Default)]
@@ -143,10 +189,17 @@ pub fn run_refresh(
     let cpus = thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(2);
-    let workers = cpus.saturating_sub(2).max(1);
+    let workers = if config.max_jobs > 0 {
+        config.max_jobs as usize
+    } else {
+        cpus.saturating_sub(2).max(1)
+    };
+    let index_gate =
+        (config.index_concurrency > 0).then(|| Semaphore::new(config.index_concurrency as usize));
 
     let ides_ref = &ides;
     let on_event_ref = &on_event;
+    let index_gate_ref = index_gate.as_ref();
 
     thread::scope(|s| {
         for _ in 0..workers {
@@ -161,7 +214,15 @@ pub fn run_refresh(
                     q.pop_front()
                 };
                 let Some(path) = path else { break };
-                let outcome = run_one(config, &path, ides_ref, opts, cancel, on_event_ref);
+                let outcome = run_one(
+                    config,
+                    &path,
+                    ides_ref,
+                    opts,
+                    cancel,
+                    index_gate_ref,
+                    on_event_ref,
+                );
                 summary.lock().unwrap().record(outcome);
             });
         }
@@ -252,12 +313,14 @@ fn run_upload(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_one(
     config: &Config,
     path: &Path,
     ides: &[Ide],
     opts: &RefreshOptions,
     cancel: &AtomicBool,
+    index_gate: Option<&Semaphore>,
     on_event: &(dyn Fn(ProgressEvent) + Sync),
 ) -> Outcome {
     let repo_id = scan::repo_id(path);
@@ -410,7 +473,23 @@ fn run_one(
         return Outcome::Skipped;
     }
 
-    // 7) index
+    // 7) index, gated so at most index_concurrency generations share the data dir at once
+    let _permit = match index_gate {
+        Some(gate) => {
+            emit(
+                RepoStatus::Indexing,
+                Some("waiting for an indexer slot".to_string()),
+            );
+            match gate.acquire(cancel) {
+                Some(permit) => Some(permit),
+                None => {
+                    terminal(RepoStatus::Skipped, "cancelled", None);
+                    return Outcome::Skipped;
+                }
+            }
+        }
+        None => None,
+    };
     emit(RepoStatus::Indexing, None);
     let _ = writeln!(logf, "\n===== shared-index generation =====");
     let indexed = {
@@ -520,6 +599,49 @@ mod tests {
         assert!(match_only(&p, &["api-billing".to_string()], true));
         assert!(!match_only(&p, &["api".to_string()], true));
         assert!(!match_only(&p, &["billing".to_string()], true));
+    }
+
+    #[test]
+    fn semaphore_serializes_when_one_permit() {
+        let sem = Arc::new(Semaphore::new(1));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let concurrent = Arc::new(Mutex::new((0usize, 0usize))); // (current, peak)
+
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            let sem = Arc::clone(&sem);
+            let cancel = Arc::clone(&cancel);
+            let concurrent = Arc::clone(&concurrent);
+            handles.push(thread::spawn(move || {
+                let permit = sem.acquire(&cancel).unwrap();
+                {
+                    let mut c = concurrent.lock().unwrap();
+                    c.0 += 1;
+                    c.1 = c.1.max(c.0);
+                }
+                thread::sleep(Duration::from_millis(20));
+                concurrent.lock().unwrap().0 -= 1;
+                drop(permit);
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(
+            concurrent.lock().unwrap().1,
+            1,
+            "never more than one holder"
+        );
+    }
+
+    #[test]
+    fn semaphore_acquire_gives_up_on_cancel() {
+        let sem = Semaphore::new(1);
+        let cancel = AtomicBool::new(false);
+        let held = sem.acquire(&cancel).unwrap();
+        cancel.store(true, Ordering::Relaxed);
+        assert!(sem.acquire(&cancel).is_none(), "cancelled waiters bail out");
+        drop(held);
     }
 
     #[test]
